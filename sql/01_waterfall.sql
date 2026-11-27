@@ -1,17 +1,19 @@
--- waterfall.sql: Stage 1 (diagnosis). Order reconciliation: how the 159,384 loaded orders become
--- the 124,025 the Monday report counts,
--- with the value at each step. Rule: completed and shipped count (ADR-003).
--- The cut-off 2026-09-01 is the day after the last real data (2026-08-31, ADR-006).
+-- 01_waterfall.sql: Stage 1 (diagnosis). Order reconciliation: how the 159,384 loaded orders become
+-- the 124,025 the Monday report counts, with the value at each step.
+-- Rule: completed and shipped count (ADR-003), using clean_status() from 00_helpers.sql.
 -- Read-only. Safe to re-run.
+
+-- The cut-off is the day after the last real data (2026-08-31, ADR-006). It is fixed here on
+-- purpose, so the diagnosis gives the same answer every time it is run. The live report does not
+-- use this value: it reads report_settings.as_of_date (04_monday_report.sql).
+\set cutoff_date '2026-09-01'
 
 \echo '=== W. order waterfall for the Monday report'
 WITH o AS (
     SELECT o.order_id, o.total_amount,
-           CASE lower(btrim(o.status)) WHEN 'complete' THEN 'completed'
-                                       WHEN 'canceled' THEN 'cancelled'
-                                       ELSE lower(btrim(o.status)) END AS st,
+           clean_status(o.status) AS st,
            EXISTS (SELECT 1 FROM customers c WHERE c.customer_id = o.customer_id) AS cust_ok,
-           (o.order_date < timestamp '2026-09-01') AS date_ok
+           (o.order_date < timestamp :'cutoff_date') AS date_ok
     FROM orders o),
 stages AS (
     SELECT 1 AS n, '1. all orders loaded' AS stage, count(*) AS orders, round(sum(total_amount)) AS value FROM o
@@ -37,13 +39,13 @@ SELECT count(*) AS surviving_orders,
 FROM orders o
 JOIN (SELECT order_id, sum(quantity * unit_price) AS lt FROM order_items GROUP BY order_id) l
   ON l.order_id = o.order_id
-WHERE lower(btrim(o.status)) IN ('complete', 'completed', 'shipped')
+WHERE clean_status(o.status) IN ('completed', 'shipped')
   AND o.customer_id IN (SELECT customer_id FROM customers)
-  AND o.order_date < timestamp '2026-09-01';
+  AND o.order_date < timestamp :'cutoff_date';
 
 \echo '=== W3. customers who would appear on the report'
 SELECT count(DISTINCT o.customer_id) AS customers_with_counted_orders,
        count(DISTINCT lower(btrim(c.email))) AS distinct_emails
 FROM orders o JOIN customers c ON c.customer_id = o.customer_id
-WHERE lower(btrim(o.status)) IN ('complete', 'completed', 'shipped')
-  AND o.order_date < timestamp '2026-09-01';
+WHERE clean_status(o.status) IN ('completed', 'shipped')
+  AND o.order_date < timestamp :'cutoff_date';

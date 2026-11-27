@@ -1,4 +1,4 @@
--- gap_queries.sql: Stage 1 (diagnosis). Measures the 144 products whose stock count disagrees
+-- 01_gap_queries.sql: Stage 1 (diagnosis). Measures the 144 products whose stock count disagrees
 -- with the stock trail:
 -- size of the gaps, which explanations fit, the biggest cases, and whether the 14 negative-stock
 -- products also have a gap.

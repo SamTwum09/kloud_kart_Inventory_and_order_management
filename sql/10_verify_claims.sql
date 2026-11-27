@@ -1,5 +1,5 @@
--- verify_claims.sql: not part of run_all.sql. Re-checks the figures quoted in data_findings.md
--- that were not produced by the main diagnosis scripts
+-- 10_verify_claims.sql: not part of run_all.sql; run it on its own after the build. Re-checks the figures
+-- quoted in data_findings.md that were not produced by the main diagnosis scripts
 -- (trail row counts, orphan ids and units, price differences, duplicate-email details, the
 -- total-versus-lines ratio pattern).
 -- Needs 02_fixes.sql (reads the quarantine_* tables). Read-only. Safe to re-run.

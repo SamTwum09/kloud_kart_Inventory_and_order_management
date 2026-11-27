@@ -1,14 +1,12 @@
--- costing_queries.sql: Stage 1 (diagnosis). Puts a size and a money value on each fault that
--- integrity_checks.sql finds:
+-- 01_costing_queries.sql: Stage 1 (diagnosis). Puts a size and a money value on each fault that
+-- 01_integrity_checks.sql finds:
 -- status spellings, customers that do not exist, duplicate customers, stock gaps, totals against
 -- lines, late dates, the odd categories.
 -- Read-only. Safe to re-run. Dates are fixed on purpose (real data ends 2026-08-31; 'today' was
 -- 2026-11-24) so the results stay reproducible.
 
 \echo '=== A. order status: cleaned spellings, count and value'
-SELECT CASE lower(btrim(status)) WHEN 'complete' THEN 'completed'
-                                 WHEN 'canceled' THEN 'cancelled'
-                                 ELSE lower(btrim(status)) END AS status_clean,
+SELECT clean_status(status) AS status_clean,
        count(*) AS orders, round(sum(total_amount)) AS value
 FROM orders GROUP BY 1 ORDER BY 1;
 
@@ -17,7 +15,7 @@ SELECT 'naive: status = completed' AS filter, count(*) AS orders, round(sum(tota
 FROM orders WHERE status = 'completed'
 UNION ALL
 SELECT 'cleaned: complete or completed', count(*), round(sum(total_amount))
-FROM orders WHERE lower(btrim(status)) IN ('complete', 'completed');
+FROM orders WHERE clean_status(status) = 'completed';
 
 \echo '=== C. orders whose customer does not exist'
 SELECT 'orphan-customer orders' AS what, count(*) AS orders,
@@ -46,7 +44,7 @@ FROM k;
 WITH base AS (
     SELECT c.customer_id, lower(btrim(c.email)) AS em, o.total_amount
     FROM orders o JOIN customers c ON c.customer_id = o.customer_id
-    WHERE lower(btrim(o.status)) NOT IN ('cancelled', 'canceled')),
+    WHERE clean_status(o.status) <> 'cancelled'),
 raw_top AS (
     SELECT em FROM (SELECT customer_id, em, sum(total_amount) AS s
                     FROM base GROUP BY customer_id, em ORDER BY s DESC LIMIT 100) x),

@@ -17,6 +17,7 @@ SELECT as_of_date,
        (as_of_date + 1) AS window_end_exclusive
 FROM report_settings;
 
+DROP VIEW IF EXISTS top_100_customers_with_contact;
 DROP VIEW IF EXISTS top_100_customers;
 DROP MATERIALIZED VIEW IF EXISTS mv_customer_monthly;
 DROP MATERIALIZED VIEW IF EXISTS mv_customer_spend;
@@ -77,8 +78,20 @@ LEFT JOIN spend sp ON sp.customer_id = s.customer_id AND sp.month_start = m.mont
 
 CREATE UNIQUE INDEX mv_customer_monthly_pk ON mv_customer_monthly (customer_id, month_start);
 
--- 4. The Monday view: top 100, with a flag for shared emails.
+-- 4. The Monday view: top 100, with a flag for shared emails. Masked by default, so the view that
+--    is safe to share is the one people reach for first: initials instead of the name, and only
+--    the first letter and the domain of the email (e.g. 'N. D.' and 'n***@gmail.com').
 CREATE VIEW top_100_customers AS
+SELECT spend_rank, customer_id,
+       regexp_replace(btrim(full_name), '(\S)\S*', '\1.', 'g')       AS name_initials,
+       left(email, 1) || '***' || substring(email FROM '@.*')        AS email_masked,
+       shares_email, total_spent, order_count, spend_12m
+FROM mv_customer_spend
+WHERE spend_rank <= 100
+ORDER BY spend_rank, customer_id;
+
+--    The same list with full names and emails, for when Adwoa needs to contact a customer.
+CREATE VIEW top_100_customers_with_contact AS
 SELECT spend_rank, customer_id, full_name, email, shares_email,
        total_spent, order_count, spend_12m
 FROM mv_customer_spend

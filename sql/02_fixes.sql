@@ -2,12 +2,7 @@
 
 -- 1. Clean order status. Original column kept; new column is computed.
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS status_clean text
-    GENERATED ALWAYS AS (
-        CASE lower(btrim(status))
-            WHEN 'complete' THEN 'completed'
-            WHEN 'canceled' THEN 'cancelled'
-            ELSE lower(btrim(status))
-        END) STORED;
+    GENERATED ALWAYS AS (clean_status(status)) STORED;   -- mapping defined once, in 00_helpers.sql
 
 DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'orders_status_clean_valid') THEN
@@ -18,7 +13,7 @@ END $$;
 
 -- 2. Quarantine the rows that point at nothing (kept, not deleted).
 --    These are a snapshot of the load: a re-run does not refresh them. New
---    faults are caught by the rules in step 3 and counted by integrity_checks.sql.
+--    faults are caught by the rules in step 3 and counted by 01_integrity_checks.sql.
 CREATE TABLE IF NOT EXISTS quarantine_orders_no_customer AS
     SELECT o.* FROM orders o
     WHERE NOT EXISTS (SELECT 1 FROM customers c WHERE c.customer_id = o.customer_id);

@@ -30,7 +30,7 @@ BEGIN
 END $$;
 
 -- 2b. Stock and price must be present, and price positive. Every existing row
---     passes (contract_checks.sql), so these are validated, not NOT VALID.
+--     passes (01_contract_checks.sql), so these are validated, not NOT VALID.
 ALTER TABLE products ALTER COLUMN stock_quantity SET NOT NULL;
 ALTER TABLE products ALTER COLUMN price          SET NOT NULL;
 DO $$

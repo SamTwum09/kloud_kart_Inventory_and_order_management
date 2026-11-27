@@ -1,5 +1,5 @@
--- costing_money.sql: not part of run_all.sql. Puts a rough money value on the findings that had
--- only a count (F-01, F-03, F-07, F-09, and the status understatement in F-02).
+-- 10_costing_money.sql: not part of run_all.sql; run it on its own after the build. Puts a rough money value
+-- on the findings that had only a count (F-01, F-03, F-07, F-09, and the status understatement in F-02).
 -- Stock is valued at list price, which overstates what Kloud Kart paid for it. Amounts are in the
 -- currency of the order totals (the data does not name one).
 -- Needs 02_fixes.sql (reads the quarantine_* tables). Read-only. Safe to re-run.
@@ -32,9 +32,17 @@ FROM products
 WHERE category_id = 9001;
 
 \echo '=== M4. orphan order lines'
+-- value counts only lines with a believable price and quantity. Lines with no price, a zero price
+-- or a quantity of 999 or more (the impossible lines of F-04, in quarantine_bad_lines) have no
+-- trustworthy value, so including them would invent money. They are not hidden: the last two
+-- columns count them separately.
 SELECT count(*)                          AS lines,
        sum(quantity)                     AS units,
-       round(sum(quantity * unit_price) FILTER (WHERE unit_price > 0 AND quantity < 999)) AS value
+       round(sum(quantity * unit_price) FILTER (WHERE unit_price > 0 AND quantity < 999)) AS value,
+       count(*) FILTER (WHERE unit_price IS NULL OR unit_price <= 0 OR quantity >= 999)
+                                         AS impossible_lines_left_out_of_value,
+       sum(quantity) FILTER (WHERE unit_price IS NULL OR unit_price <= 0 OR quantity >= 999)
+                                         AS units_on_those_lines
 FROM quarantine_items_no_order;
 
 \echo '=== M5. orphan stock-trail rows'
@@ -43,6 +51,6 @@ SELECT count(*)                          AS rows,
 FROM quarantine_log_no_product;
 
 \echo '=== M6. sales understated by the naive status filter'
-SELECT round(sum(total_amount) FILTER (WHERE lower(btrim(status)) IN ('complete', 'completed'))
+SELECT round(sum(total_amount) FILTER (WHERE clean_status(status) = 'completed')
            - sum(total_amount) FILTER (WHERE status = 'completed')) AS understated
 FROM orders;

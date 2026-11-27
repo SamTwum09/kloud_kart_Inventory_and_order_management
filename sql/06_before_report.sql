@@ -1,7 +1,7 @@
--- before_report.sql: Stage 4 benchmark, BEFORE. The slow shape of the report: one subquery per
--- figure per customer, timed on 200 and 400 customers,
--- plus the plan for 20 customers. The whole run is extrapolated from these samples (see
--- measurement_report.md).
+-- 06_before_report.sql: Stage 6 (benchmark, optional), BEFORE. The slow shape of the report: one
+-- subquery per figure per customer, timed on 200 and 400 customers, plus the plan for 20
+-- customers. The whole run is extrapolated from these samples (see measurement_report.md).
+-- Runs only when asked for: psql -v benchmarks=1 -f run_all.sql (see run_all.sql).
 -- BENCHMARK ONLY: never run against the live database.
 -- Needs 02_fixes.sql (uses status_clean). Changes nothing except refreshing statistics.
 -- Takes about 30 seconds. Dates are fixed on purpose so results are reproducible.

@@ -1,9 +1,8 @@
--- BENCHMARK ONLY: never run against the live database
--- (it drops and recreates orders_customer_date_idx).
--- after_report.sql: Stage 4 benchmark, AFTER. The one-pass report timed first without,
--- then with, the lookup shortcut orders_customer_date_idx.
--- Drops that shortcut at the start and recreates it in part 2, so it can be run repeatedly
--- (04_monday_report.sql also creates it if missing).
+-- 06_after_report.sql: Stage 6 (benchmark, optional), AFTER. The one-pass report timed first
+-- without, then with, the lookup shortcut orders_customer_date_idx.
+-- Runs only when asked for: psql -v benchmarks=1 -f run_all.sql (see run_all.sql).
+-- BENCHMARK ONLY: never run against the live database. It drops the shortcut at the start and
+-- recreates it in part 2, so the database ends as the build left it and it can be run repeatedly.
 -- Needs 02_fixes.sql. Reads data only. Dates are fixed on purpose so results are reproducible.
 
 \timing on

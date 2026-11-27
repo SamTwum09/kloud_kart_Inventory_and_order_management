@@ -7,7 +7,7 @@ ALTER TABLE report_settings
     ADD COLUMN IF NOT EXISTS low_cover_days     int NOT NULL DEFAULT 14,
     ADD COLUMN IF NOT EXISTS target_cover_days  int NOT NULL DEFAULT 30;
 
-DROP VIEW IF EXISTS restock_priority_by_value;   -- created in 08b, depends on product_cover
+DROP VIEW IF EXISTS restock_priority_by_value;   -- created in 08_improvement_value.sql, depends on product_cover
 DROP VIEW IF EXISTS at_risk_by_category;
 DROP VIEW IF EXISTS restock_priority;
 DROP VIEW IF EXISTS product_cover;

@@ -6,7 +6,7 @@ The brief asks for low-stock visibility "at a glance". A flat rule (fewer than 1
 
 ## What I built
 
-Three views in `08_improvement.sql` and `08b_improvement_value.sql`, all reading existing data:
+Three views in `08_improvement.sql` and `08_improvement_value.sql`, all reading existing data:
 
 - `product_cover`: for every product, units sold in the 30 days to 31 August 2026, the daily rate, days of cover (stock divided by the daily rate), a status (sold out, urgent under 7 days, low under 14 days, ok) and a suggested reorder quantity that would bring cover to 30 days.
 - `restock_priority_by_value`: products that are sold out, urgent or low, ordered by status and then by sales value per day (daily rate times price), so the most expensive gap comes first.

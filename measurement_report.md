@@ -11,7 +11,7 @@
 - **Hardware / container spec:** Windows laptop, PostgreSQL 18.7 in a Docker container, default settings except `max_connections = 500`. Hardware: Intel Core i7-10510U (4 cores / 8 threads), 32 GB RAM, with Docker allowed 8 CPUs and 15.5 GB.
 - **What was timed, from which event to which event:** The report and rollup are timed from sending the query to the last row returned (psql `\timing`). The flash-sale test is the wall-clock time `race_test.py` prints for 400 simultaneous buyers.
 - **Runs, warm or cold, and which figure is reported:** Report: two runs per case (the first right after loading, the second warm); the "before" report was run on a sample of 200 and 400 customers on two separate occasions and scaled up (extrapolated, not run in full). The warm figure is reported. Flash sale: 4 runs before the lookup shortcut was added and 7 after (the last two on a separate, freshly started container); the median is reported. The same test was also run 3 times against a deliberately naive order function (no lock) for comparison.
-- **How to reproduce:** Run `before_report.sql`, `after_report.sql` and `04_monday_report.sql`, then `python race_test.py`. `run_all.sql` runs the build from a fresh load. The rollup comparison is `rollup_before_after.sql` (output in `evidence/rollup_comparison/`).
+- **How to reproduce:** From a fresh load, run `psql -v benchmarks=1 -f run_all.sql`: the flag adds stage 6 (`06_before_report.sql` and `06_after_report.sql`) to the build, which leaves it out by default because the slow "before" report takes about 30 seconds. Then run `python race_test.py` for the flash-sale figures. The rollup comparison is `rollup_before_after.sql` (output in `evidence/rollup_comparison/`).
 
 ## Results
 

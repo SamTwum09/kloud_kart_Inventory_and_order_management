@@ -1,4 +1,4 @@
--- integrity_checks.sql: one row per check. Re-run after every change.
+-- 01_integrity_checks.sql: one row per check. Re-run after every change.
 -- kind = which missing guarantee would have prevented the fault.
 
 SELECT * FROM (
@@ -41,10 +41,7 @@ FROM orders WHERE order_date >= timestamp '2026-09-01'
 UNION ALL SELECT 'orders: distinct raw status spellings', 'CHECK', count(DISTINCT status)
 FROM orders
 
-UNION ALL SELECT 'orders: distinct statuses after cleaning', 'CHECK', count(DISTINCT
-    CASE lower(btrim(status)) WHEN 'complete' THEN 'completed'
-                              WHEN 'canceled' THEN 'cancelled'
-                              ELSE lower(btrim(status)) END)
+UNION ALL SELECT 'orders: distinct statuses after cleaning', 'CHECK', count(DISTINCT clean_status(status))
 FROM orders
 
 UNION ALL SELECT 'orders: total_amount differs from sum of lines (>0.01)', 'RULE', count(*)

@@ -1,73 +1,510 @@
-0a1,6
+1c1,9
+< ##### DIAGNOSIS (read-only)
+---
 > ##### ENVIRONMENT (for reproducibility)
 >                                                               server_version                                                              |     time_zone      | max_connections |            run_at             
 > ------------------------------------------------------------------------------------------------------------------------------------------+--------------------+-----------------+-------------------------------
->  PostgreSQL 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit | Atlantic/Reykjavik | 500             | 2026-11-27 09:37:32.613879+00
+>  PostgreSQL 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit | Atlantic/Reykjavik | 500             | 2026-11-27 11:01:11.922677+00
 > (1 row)
 > 
-29a36,49
->                                            check_name                                           | n 
-> ------------------------------------------------------------------------------------------------+---
->  customers: email null or blank                                                                 | 0
->  inventory_log: change_qty or reason null                                                       | 0
->  inventory_log: reason outside the known set (sale/restock/return/correction/damage/stock_take) | 0
->  order_items: quantity 100 to 998 (breaks the 1-99 rule, not quarantined)                       | 0
->  order_items: quantity null or 0                                                                | 0
->  orders: order_date is null                                                                     | 0
->  orders: status is null                                                                         | 0
->  orders: total_amount null or negative                                                          | 0
->  products: price null, zero or negative                                                         | 0
->  products: stock_quantity is null                                                               | 0
-> (10 rows)
+> ##### STAGE 0: shared definitions
+> CREATE FUNCTION
+> ##### STAGE 1: diagnosis (read-only)
+29a38,53
+>                                     check_name                                     |  n  |                        expected                        
+> -----------------------------------------------------------------------------------+-----+--------------------------------------------------------
+>  customers: email null or blank                                                    |   0 | 0
+>  customers: email used by more than one account (groups)                           | 533 | known: F-05, flagged not merged (decision 17)
+>  inventory_log: change_qty or reason null                                          |   0 | 0
+>  inventory_log: reason outside the six known values                                |   0 | 0
+>  order_items: quantity 100 to 998 (outside the 1-99 rule, not a known corrupt row) |   0 | 0
+>  order_items: quantity null or 0                                                   |   0 | 0
+>  order_items: same product twice in one order (pairs)                              | 616 | known: judged legitimate (data_findings, looked wrong)
+>  orders: order_date is null                                                        |   0 | 0
+>  orders: status is null                                                            |   0 | 0
+>  orders: total_amount null or negative                                             |   0 | 0
+>  products: price null, zero or negative                                            |   0 | 0
+>  products: stock_quantity is null                                                  |   0 | 0
+> (12 rows)
 > 
-142,143d161
+50d73
+<  orphan-customer orders |    210 |          190 |    665181
+51a75
+>  orphan-customer orders |    210 |          190 |    665181
+142,143d165
 <  -20 to -1   |       64 |  -307
 <  -40 to -21  |       31 |  -930
-144a163,164
+144a167,168
 >  -40 to -21  |       31 |  -930
 >  -20 to -1   |       64 |  -307
-274a295,297
+213a238
+> psql:02_fixes.sql:5: NOTICE:  column "status_clean" of relation "orders" already exists, skipping
+216,220c241,250
+< SELECT 210
+< SELECT 692
+< SELECT 120
+< SELECT 306
+< SELECT 24
+---
+> psql:02_fixes.sql:19: NOTICE:  relation "quarantine_orders_no_customer" already exists, skipping
+> CREATE TABLE AS
+> psql:02_fixes.sql:23: NOTICE:  relation "quarantine_items_no_order" already exists, skipping
+> CREATE TABLE AS
+> psql:02_fixes.sql:27: NOTICE:  relation "quarantine_log_no_product" already exists, skipping
+> CREATE TABLE AS
+> psql:02_fixes.sql:31: NOTICE:  relation "quarantine_bad_lines" already exists, skipping
+> CREATE TABLE AS
+> psql:02_fixes.sql:34: NOTICE:  relation "quarantine_future_orders" already exists, skipping
+> CREATE TABLE AS
+249a280
+> psql:03_place_order.sql:5: NOTICE:  relation "orders_order_id_seq" already exists, skipping
+250a282
+> psql:03_place_order.sql:6: NOTICE:  relation "order_items_order_item_id_seq" already exists, skipping
+251a284
+> psql:03_place_order.sql:7: NOTICE:  relation "inventory_log_log_id_seq" already exists, skipping
+274a308,310
 > ALTER TABLE
 > ALTER TABLE
 > DO
-312a336
-> RESET
-314c338
+277,439c313
+< ##### STAGE 4: report before and after
+< Timing is on.
+< SET
+< ANALYZE
+< === B1. naive correlated report, 200 customers
+<  customers |   spent    | orders | spent_12m  
+< -----------+------------+--------+------------
+<        200 | 1698589.46 |    589 | 1660383.97
+< (1 row)
+< 
+< === B2. same, 400 customers (does time double?)
+<  customers |   spent    | orders | spent_12m  
+< -----------+------------+--------+------------
+<        400 | 3483609.73 |   1201 | 3327675.39
+< (1 row)
+< 
+< === B3. the plan for 20 customers (read it inside out: look for Seq Scan and loops=)
+<                                                                                        QUERY PLAN                                                                                       
+< ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+<  Index Only Scan using customers_pkey on customers c  () ()
+<    Index Cond: ((customer_id >= 100001) AND (customer_id <= 100020))
+<    Heap Fetches: 20
+<    
+<    SubPlan 1
+<      ->  Aggregate  () ()
+<            
+<            ->  Seq Scan on orders o  () ()
+<                  Filter: ((status_clean = ANY ('{completed,shipped}'::text[])) AND (order_date < '2026-09-01 00:00:00'::timestamp without time zone) AND (customer_id = c.customer_id))
+<                  Rows Removed by Filter: 159381
+<                  
+<  Planning:
+<    
+<  
+<  
+< (15 rows)
+< 
+< Timing is on.
 < psql:after_report.sql:6: NOTICE:  index "orders_customer_date_idx" does not exist, skipping
+< DROP INDEX
+< VACUUM
+< busiest customer id: 134846
+< ##### PART 1: one-pass report, NO new index #####
+< === A1. all customers, run 1
+<  customers |    spent     | orders |  spent_12m   
+< -----------+--------------+--------+--------------
+<      38581 | 380090162.62 | 124025 | 375206256.16
+< (1 row)
+< 
+< === A1. all customers, run 2 (warm)
+<  customers |    spent     | orders |  spent_12m   
+< -----------+--------------+--------+--------------
+<      38581 | 380090162.62 | 124025 | 375206256.16
+< (1 row)
+< 
+< === A2. correctness: same 200 customers as the old report (expect 1698589.46 / 589 / 1660383.97)
+<  customers_with_orders |   spent    | orders | spent_12m  
+< -----------------------+------------+--------+------------
+<                    189 | 1698589.46 |    589 | 1660383.97
+< (1 row)
+< 
+< === A3. plan of the one-pass report
+<                                                                      QUERY PLAN                                                                     
+< ----------------------------------------------------------------------------------------------------------------------------------------------------
+<  HashAggregate  () ()
+<    Group Key: o.customer_id
+<    Planned Partitions: 4  Batches: 5  Memory Usage: 8625kB  Disk Usage: 3736kB
+<    
+<    ->  Hash Join  () ()
+<          Hash Cond: (o.customer_id = c.customer_id)
+<          
+<          ->  Seq Scan on orders o  () ()
+<                Filter: ((status_clean = ANY ('{completed,shipped}'::text[])) AND (order_date < '2026-09-01 00:00:00'::timestamp without time zone))
+<                Rows Removed by Filter: 35204
+<                
+<          ->  Hash  () ()
+<                Buckets: 65536  Batches: 1  Memory Usage: 1934kB
+<                
+<                ->  Seq Scan on customers c  () ()
+<                      
+<  Planning:
+<    
+<  
+<  
+< (20 rows)
+< 
+< === A4. look up ONE customer, no index
+<                                                                                      QUERY PLAN                                                                                      
+< -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+<  Finalize Aggregate  () ()
+<    
+<    ->  Gather  () ()
+<          Workers Planned: 1
+<          Workers Launched: 1
+<          
+<          ->  Partial Aggregate  () ()
+<                
+<                ->  Parallel Seq Scan on orders  () ()
+<                      Filter: ((status_clean = ANY ('{completed,shipped}'::text[])) AND (order_date < '2026-09-01 00:00:00'::timestamp without time zone) AND (customer_id = 134846))
+<                      Rows Removed by Filter: 79686
+<                      
+<  
+<  
+< (14 rows)
+< 
+< ##### PART 2: add ONE index, then measure again #####
+< CREATE INDEX
+< VACUUM
+<  index_size | table_size 
+< ------------+------------
+<  8848 kB    | 11 MB
+< (1 row)
+< 
+< === B1. all customers WITH index, run 1
+<  customers |    spent     | orders |  spent_12m   
+< -----------+--------------+--------+--------------
+<      38581 | 380090162.62 | 124025 | 375206256.16
+< (1 row)
+< 
+< === B1. all customers WITH index, run 2 (warm)
+<  customers |    spent     | orders |  spent_12m   
+< -----------+--------------+--------+--------------
+<      38581 | 380090162.62 | 124025 | 375206256.16
+< (1 row)
+< 
+< === B2. plan of the one-pass report WITH index
+<                                                                             QUERY PLAN                                                                             
+< -------------------------------------------------------------------------------------------------------------------------------------------------------------------
+<  GroupAggregate  () ()
+<    Group Key: o.customer_id
+<    
+<    ->  Merge Join  () ()
+<          Merge Cond: (o.customer_id = c.customer_id)
+<          
+<          ->  Index Only Scan using orders_customer_date_idx on orders o  () ()
+<                Index Cond: (order_date < '2026-09-01 00:00:00'::timestamp without time zone)
+<                Filter: (status_clean = ANY ('{completed,shipped}'::text[]))
+<                Rows Removed by Filter: 35125
+<                Heap Fetches: 0
+<                
+<          ->  Index Only Scan using customers_pkey on customers c  () ()
+<                Heap Fetches: 40420
+<                
+<  Planning:
+<    
+<  
+<  
+< (19 rows)
+< 
+< === B3. look up ONE customer WITH index
+<                                                                  QUERY PLAN                                                                  
+< ---------------------------------------------------------------------------------------------------------------------------------------------
+<  Aggregate  () ()
+<    
+<    ->  Index Only Scan using orders_customer_date_idx on orders  () ()
+<          Index Cond: ((customer_id = 134846) AND (order_date < '2026-09-01 00:00:00'::timestamp without time zone))
+<          Filter: (status_clean = ANY ('{completed,shipped}'::text[]))
+<          Rows Removed by Filter: 4
+<          Heap Fetches: 0
+<          
+<  
+<  
+< (10 rows)
+< 
 ---
-> psql:after_report.sql:10: NOTICE:  index "orders_customer_date_idx" does not exist, skipping
-459a484
+> ##### STAGE 4: the Monday report
+442a317
+> psql:04_monday_report.sql:11: NOTICE:  relation "report_settings" already exists, skipping
+444c319
+< INSERT 0 1
+---
+> INSERT 0 0
+446d320
+< psql:04_monday_report.sql:20: NOTICE:  view "top_100_customers" does not exist, skipping
+448c322
+< psql:04_monday_report.sql:21: NOTICE:  materialized view "mv_customer_monthly" does not exist, skipping
+---
+> DROP VIEW
+450d323
+< psql:04_monday_report.sql:22: NOTICE:  materialized view "mv_customer_spend" does not exist, skipping
+457a331
+> CREATE VIEW
+459a334
 > CREATE FUNCTION
-535,536c560,565
+485,496c360,371
+<  spend_rank | customer_id |   full_name    |             email             | shares_email | total_spent | order_count | spend_12m 
+< ------------+-------------+----------------+-------------------------------+--------------+-------------+-------------+-----------
+<           1 |      116661 | <masked>       | <masked>                      | f            |   258975.35 |           8 | 258975.35
+<           2 |      129865 | <masked>       | <masked>                      | f            |   240756.10 |           5 | 240756.10
+<           3 |      108438 | <masked>       | <masked>                      | f            |   237638.96 |           8 | 237638.96
+<           4 |      104177 | <masked>       | <masked>                      | f            |   232157.20 |           4 | 232157.20
+<           5 |      121723 | <masked>       | <masked>                      | f            |   230165.77 |           6 | 230165.77
+<           6 |      117752 | <masked>       | <masked>                      | f            |   227305.07 |           5 | 227305.07
+<           7 |      131232 | <masked>       | <masked>                      | f            |   224268.01 |           6 | 224268.01
+<           8 |      128278 | <masked>       | <masked>                      | f            |   221409.06 |           4 | 221409.06
+<           9 |      112872 | <masked>       | <masked>                      | f            |   215974.75 |           2 | 215974.75
+<          10 |      101473 | <masked>       | <masked>                      | f            |   213683.69 |           3 | 213683.69
+---
+>  spend_rank | customer_id | name_initials |   email_masked   | shares_email | total_spent | order_count | spend_12m 
+> ------------+-------------+---------------+------------------+--------------+-------------+-------------+-----------
+>           1 |      116661 | N. D.         | n***@gmail.com   | f            |   258975.35 |           8 | 258975.35
+>           2 |      129865 | A. N.         | a***@hotmail.com | f            |   240756.10 |           5 | 240756.10
+>           3 |      108438 | A. B.         | a***@gmail.com   | f            |   237638.96 |           8 | 237638.96
+>           4 |      104177 | A. F.         | a***@hotmail.com | f            |   232157.20 |           4 | 232157.20
+>           5 |      121723 | K. B.         | k***@yahoo.com   | f            |   230165.77 |           6 | 230165.77
+>           6 |      117752 | E. A.         | e***@gmail.com   | f            |   227305.07 |           5 | 227305.07
+>           7 |      131232 | A. A.         | a***@yahoo.com   | f            |   224268.01 |           6 | 224268.01
+>           8 |      128278 | E. O.         | e***@hotmail.com | f            |   221409.06 |           4 | 221409.06
+>           9 |      112872 | A. A.         | a***@yahoo.com   | f            |   215974.75 |           2 | 215974.75
+>          10 |      101473 | F. B.         | f***@hotmail.com | f            |   213683.69 |           3 | 213683.69
+535,536c410,415
 < REFRESH MATERIALIZED VIEW
 < REFRESH MATERIALIZED VIEW
 ---
 >        report        |         refreshed_at          
 > ---------------------+-------------------------------
->  mv_customer_spend   | 2026-11-27 09:38:11.888969+00
->  mv_customer_monthly | 2026-11-27 09:38:11.888971+00
+>  mv_customer_spend   | 2026-11-27 11:01:59.153614+00
+>  mv_customer_monthly | 2026-11-27 11:01:59.153616+00
 > (2 rows)
 > 
-649c678
+538a418
+> psql:05_category_rollup.sql:4: NOTICE:  column "low_stock_threshold" of relation "report_settings" already exists, skipping
+631a512,676
+> ##### STAGE 6: report benchmarks, before and after (requested with -v benchmarks=1)
+> Timing is on.
+> SET
+> ANALYZE
+> === B1. naive correlated report, 200 customers
+>  customers |   spent    | orders | spent_12m  
+> -----------+------------+--------+------------
+>        200 | 1698589.46 |    589 | 1660383.97
+> (1 row)
+> 
+> === B2. same, 400 customers (does time double?)
+>  customers |   spent    | orders | spent_12m  
+> -----------+------------+--------+------------
+>        400 | 3483609.73 |   1201 | 3327675.39
+> (1 row)
+> 
+> === B3. the plan for 20 customers (read it inside out: look for Seq Scan and loops=)
+>                                                                       QUERY PLAN                                                                       
+> -------------------------------------------------------------------------------------------------------------------------------------------------------
+>  Index Only Scan using customers_pkey on customers c  () ()
+>    Index Cond: ((customer_id >= 100001) AND (customer_id <= 100020))
+>    Heap Fetches: 0
+>    
+>    SubPlan 1
+>      ->  Aggregate  () ()
+>            
+>            ->  Index Only Scan using orders_customer_date_idx on orders o  () ()
+>                  Index Cond: ((customer_id = c.customer_id) AND (order_date < '2026-09-01 00:00:00'::timestamp without time zone))
+>                  Filter: (status_clean = ANY ('{completed,shipped}'::text[]))
+>                  Rows Removed by Filter: 1
+>                  Heap Fetches: 0
+>                  
+>  Planning:
+>    
+>  
+>  
+> (17 rows)
+> 
+> RESET
+> Timing is on.
+> DROP INDEX
+> VACUUM
+> busiest customer id: 134846
+> ##### PART 1: one-pass report, NO new index #####
+> === A1. all customers, run 1
+>  customers |    spent     | orders |  spent_12m   
+> -----------+--------------+--------+--------------
+>      38581 | 380090162.62 | 124025 | 375206256.16
+> (1 row)
+> 
+> === A1. all customers, run 2 (warm)
+>  customers |    spent     | orders |  spent_12m   
+> -----------+--------------+--------+--------------
+>      38581 | 380090162.62 | 124025 | 375206256.16
+> (1 row)
+> 
+> === A2. correctness: same 200 customers as the old report (expect 1698589.46 / 589 / 1660383.97)
+>  customers_with_orders |   spent    | orders | spent_12m  
+> -----------------------+------------+--------+------------
+>                    189 | 1698589.46 |    589 | 1660383.97
+> (1 row)
+> 
+> === A3. plan of the one-pass report
+>                                                                      QUERY PLAN                                                                     
+> ----------------------------------------------------------------------------------------------------------------------------------------------------
+>  HashAggregate  () ()
+>    Group Key: o.customer_id
+>    Planned Partitions: 4  Batches: 5  Memory Usage: 8625kB  Disk Usage: 3736kB
+>    
+>    ->  Hash Join  () ()
+>          Hash Cond: (o.customer_id = c.customer_id)
+>          
+>          ->  Seq Scan on orders o  () ()
+>                Filter: ((status_clean = ANY ('{completed,shipped}'::text[])) AND (order_date < '2026-09-01 00:00:00'::timestamp without time zone))
+>                Rows Removed by Filter: 35204
+>                
+>          ->  Hash  () ()
+>                Buckets: 65536  Batches: 1  Memory Usage: 1934kB
+>                
+>                ->  Seq Scan on customers c  () ()
+>                      
+>  Planning:
+>    
+>  
+>  
+> (20 rows)
+> 
+> === A4. look up ONE customer, no index
+>                                                                                      QUERY PLAN                                                                                      
+> -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+>  Finalize Aggregate  () ()
+>    
+>    ->  Gather  () ()
+>          Workers Planned: 1
+>          Workers Launched: 1
+>          
+>          ->  Partial Aggregate  () ()
+>                
+>                ->  Parallel Seq Scan on orders  () ()
+>                      Filter: ((status_clean = ANY ('{completed,shipped}'::text[])) AND (order_date < '2026-09-01 00:00:00'::timestamp without time zone) AND (customer_id = 134846))
+>                      Rows Removed by Filter: 79686
+>                      
+>  
+>  
+> (14 rows)
+> 
+> ##### PART 2: add ONE index, then measure again #####
+> CREATE INDEX
+> VACUUM
+>  index_size | table_size 
+> ------------+------------
+>  8848 kB    | 12 MB
+> (1 row)
+> 
+> === B1. all customers WITH index, run 1
+>  customers |    spent     | orders |  spent_12m   
+> -----------+--------------+--------+--------------
+>      38581 | 380090162.62 | 124025 | 375206256.16
+> (1 row)
+> 
+> === B1. all customers WITH index, run 2 (warm)
+>  customers |    spent     | orders |  spent_12m   
+> -----------+--------------+--------+--------------
+>      38581 | 380090162.62 | 124025 | 375206256.16
+> (1 row)
+> 
+> === B2. plan of the one-pass report WITH index
+>                                                                             QUERY PLAN                                                                             
+> -------------------------------------------------------------------------------------------------------------------------------------------------------------------
+>  GroupAggregate  () ()
+>    Group Key: o.customer_id
+>    
+>    ->  Merge Join  () ()
+>          Merge Cond: (o.customer_id = c.customer_id)
+>          
+>          ->  Index Only Scan using orders_customer_date_idx on orders o  () ()
+>                Index Cond: (order_date < '2026-09-01 00:00:00'::timestamp without time zone)
+>                Filter: (status_clean = ANY ('{completed,shipped}'::text[]))
+>                Rows Removed by Filter: 35125
+>                Heap Fetches: 216
+>                
+>          ->  Index Only Scan using customers_pkey on customers c  () ()
+>                Heap Fetches: 0
+>                
+>  Planning:
+>    
+>  
+>  
+> (19 rows)
+> 
+> === B3. look up ONE customer WITH index
+>                                                                  QUERY PLAN                                                                  
+> ---------------------------------------------------------------------------------------------------------------------------------------------
+>  Aggregate  () ()
+>    
+>    ->  Index Only Scan using orders_customer_date_idx on orders  () ()
+>          Index Cond: ((customer_id = 134846) AND (order_date < '2026-09-01 00:00:00'::timestamp without time zone))
+>          Filter: (status_clean = ANY ('{completed,shipped}'::text[]))
+>          Rows Removed by Filter: 4
+>          Heap Fetches: 0
+>          
+>  
+>  
+> (10 rows)
+> 
+649c694
 < === A2. physical count says 200 (system says 220, trail says 164)
 ---
 > === A2. physical count says 200 (system says 220, trail says 276)
-729c758,760
+726c771
+< ##### IMPROVEMENT
+---
+> ##### STAGE 8: improvement
+727a773,776
+> psql:08_improvement.sql:8: NOTICE:  column "velocity_days" of relation "report_settings" already exists, skipping
+> psql:08_improvement.sql:8: NOTICE:  column "urgent_cover_days" of relation "report_settings" already exists, skipping
+> psql:08_improvement.sql:8: NOTICE:  column "low_cover_days" of relation "report_settings" already exists, skipping
+> psql:08_improvement.sql:8: NOTICE:  column "target_cover_days" of relation "report_settings" already exists, skipping
+729d777
 < psql:08_improvement.sql:10: NOTICE:  view "at_risk_by_category" does not exist, skipping
----
-> psql:08_improvement.sql:10: NOTICE:  view "restock_priority_by_value" does not exist, skipping
-> DROP VIEW
-> psql:08_improvement.sql:11: NOTICE:  view "at_risk_by_category" does not exist, skipping
-731c762
+731d778
 < psql:08_improvement.sql:11: NOTICE:  view "restock_priority" does not exist, skipping
----
-> psql:08_improvement.sql:12: NOTICE:  view "restock_priority" does not exist, skipping
-733c764
+733c780
 < psql:08_improvement.sql:12: NOTICE:  view "product_cover" does not exist, skipping
 ---
-> psql:08_improvement.sql:13: NOTICE:  view "product_cover" does not exist, skipping
-833a865,903
-> ##### PERMISSIONS
+> DROP VIEW
+806a854
+> CREATE VIEW
+808,819c856,867
+<  product_id |      product_name      | sold_30d |  price   | daily_sales_value | suggested_reorder_qty 
+< ------------+------------------------+----------+----------+-------------------+-----------------------
+<        8992 | Infinix Fan Plus       |       48 | 17574.33 |          28118.93 |                    48
+<        8486 | Kasapreko Toiletrie    |       37 | 20498.53 |          25213.19 |                    37
+<        7460 | Hisense Men Footwear 2 |       36 | 20767.11 |          24920.53 |                    36
+<        5811 | Pumpy Laptop Bag 3     |       42 | 17112.58 |          23957.61 |                    42
+<        5651 | Ideal Kettle           |       28 | 19211.40 |          17866.60 |                    28
+<        8776 | Xiaomi Kids Clothing   |       24 | 21641.03 |          17312.82 |                    24
+<        5677 | Lenovo Microwave 2     |       22 | 19393.98 |          14157.61 |                    22
+<        6328 | Dell USB-C Cable Mini  |       16 | 16035.02 |           8498.56 |                    16
+<        5998 | JBL Kids Clothing Mini |       40 |  6275.04 |           8345.80 |                    40
+<        8300 | Itel Iron 3            |       26 |  8894.13 |           7737.89 |                    27
+---
+>  product_id |      product_name      | units_sold_window |  price   | daily_sales_value | suggested_reorder_qty 
+> ------------+------------------------+-------------------+----------+-------------------+-----------------------
+>        8992 | Infinix Fan Plus       |                48 | 17574.33 |          28118.93 |                    48
+>        8486 | Kasapreko Toiletrie    |                37 | 20498.53 |          25213.19 |                    37
+>        7460 | Hisense Men Footwear 2 |                36 | 20767.11 |          24920.53 |                    36
+>        5811 | Pumpy Laptop Bag 3     |                42 | 17112.58 |          23957.61 |                    42
+>        5651 | Ideal Kettle           |                28 | 19211.40 |          17866.60 |                    28
+>        8776 | Xiaomi Kids Clothing   |                24 | 21641.03 |          17312.82 |                    24
+>        5677 | Lenovo Microwave 2     |                22 | 19393.98 |          14157.61 |                    22
+>        6328 | Dell USB-C Cable Mini  |                16 | 16035.02 |           8498.56 |                    16
+>        5998 | JBL Kids Clothing Mini |                40 |  6275.04 |           8345.80 |                    40
+>        8300 | Itel Iron 3            |                26 |  8894.13 |           7737.89 |                    27
+833a882,920
+> ##### STAGE 9: permissions
 > DO
 > GRANT
 > GRANT

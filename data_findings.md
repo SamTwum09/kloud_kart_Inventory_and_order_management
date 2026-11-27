@@ -2,7 +2,7 @@
 
 ## Summary
 
-I loaded Kloud Kart's extract into a clean PostgreSQL 18 database (94 categories, 4,023 products, 40,420 customers, 159,384 orders, 336,559 order lines, 282,352 stock movements) and ran 24 integrity checks (`integrity_checks.sql`), then costed each fault against the figures Nana reads: the Monday spending report, the low-stock rollup, and the stock counts he no longer trusts.
+I loaded Kloud Kart's extract into a clean PostgreSQL 18 database (94 categories, 4,023 products, 40,420 customers, 159,384 orders, 336,559 order lines, 282,352 stock movements) and ran 24 integrity checks (`01_integrity_checks.sql`), then costed each fault against the figures Nana reads: the Monday spending report, the low-stock rollup, and the stock counts he no longer trusts.
 
 Nine faults are worth acting on. In order of danger:
 
@@ -18,7 +18,7 @@ Nine faults are worth acting on. In order of danger:
 
 Money at risk is modest compared with total sales (487M), but the faults that touch stock counts (1) and the report's filter (2) can each change a decision Nana makes. Several things that look wrong are not wrong; they are listed separately so nobody "fixes" them.
 
-All counts below were produced by queries in this repository and can be re-run with `integrity_checks.sql`, `costing_queries.sql`, `gap_queries.sql` and `waterfall.sql`.
+All counts below were produced by queries in this repository and can be re-run with `01_integrity_checks.sql`, `01_costing_queries.sql`, `01_gap_queries.sql` and `01_waterfall.sql`.
 
 **How the findings are ranked and written.** Ranked by what each fault does to a number Nana uses, with the stock fault first because the first flash sales are coming and an oversell there cannot be undone. Each finding says what I did about today's data and what stops it happening again. Amounts are in the currency of the order totals; the data does not name one.
 
@@ -26,15 +26,15 @@ All counts below were produced by queries in this repository and can be re-run w
 
 | Rank | Finding | Rough cost if left | How I got it |
 |---|---|---|---|
-| 1 | F-01 Stock counts and the trail disagree | 3.87M of stock in question (144 products, 2,553 units). The 14 below-zero products are 27 units sold that did not exist: 20,628 in refunds at list price, about 764 a unit. A flash-sale oversell of 350 units at that price would be about 267,000 in refunds, before the apologies and reviews | `costing_money.sql` M1 and M2; the 350 units come from the naive-build test, priced at the average above (a worked guess) |
-| 2 | F-02 Status spelled 15 ways | A report that filters on "completed" understates sales by 273.1M (66.5M found against 339.6M real, 80%) | `costing_money.sql` M6, `costing_queries.sql` B |
-| 3 | F-03 Category loop | 1.70M of stock (6 products, 440 units) with no place in the tree, so it is missing from the low-stock figure | `costing_money.sql` M3 |
-| 4 | F-04 Totals disagree with lines | 2.56M across 1,860 counted orders cannot be reconciled (5.2M across all 2,398); summing the lines instead would add about 3.07M of impossible value | `waterfall.sql` W2, `costing_queries.sql` F1 and F3 |
-| 5 | F-05 Duplicate customers | 12.9M of spend split across two accounts (4,240 orders); the top 100 changes by one customer | `costing_queries.sql` D1 and D2 |
-| 6 | F-06 Orders for missing customers | 0.67M across 210 orders (0.43M of it in counted statuses) | `costing_queries.sql` C, `waterfall.sql` W |
-| 7 | F-07 Lines for missing orders | 0.83M on 692 lines, with no effect on the customer report | `costing_money.sql` M4 |
-| 8 | F-08 Dates after the data stops | 68,040 across 24 orders; the real risk is a wrong 12-month window | `costing_queries.sql` G1 |
-| 9 | F-09 Movements for missing products | No money effect (120 units in 120 movements); an auditor would find rows with nothing to attach to | `costing_money.sql` M5 |
+| 1 | F-01 Stock counts and the trail disagree | 3.87M of stock in question (144 products, 2,553 units). The 14 below-zero products are 27 units sold that did not exist: 20,628 in refunds at list price, about 764 a unit. A flash-sale oversell of 350 units at that price would be about 267,000 in refunds, before the apologies and reviews | `10_costing_money.sql` M1 and M2; the 350 units come from the naive-build test, priced at the average above (a worked guess) |
+| 2 | F-02 Status spelled 15 ways | A report that filters on "completed" understates sales by 273.1M (66.5M found against 339.6M real, 80%) | `10_costing_money.sql` M6, `01_costing_queries.sql` B |
+| 3 | F-03 Category loop | 1.70M of stock (6 products, 440 units) with no place in the tree, so it is missing from the low-stock figure | `10_costing_money.sql` M3 |
+| 4 | F-04 Totals disagree with lines | 2.56M across 1,860 counted orders cannot be reconciled (5.2M across all 2,398); summing the lines instead would add about 3.07M of impossible value | `01_waterfall.sql` W2, `01_costing_queries.sql` F1 and F3 |
+| 5 | F-05 Duplicate customers | 12.9M of spend split across two accounts (4,240 orders); the top 100 changes by one customer | `01_costing_queries.sql` D1 and D2 |
+| 6 | F-06 Orders for missing customers | 0.67M across 210 orders (0.43M of it in counted statuses) | `01_costing_queries.sql` C, `01_waterfall.sql` W |
+| 7 | F-07 Lines for missing orders | 0.83M on 692 lines, with no effect on the customer report | `10_costing_money.sql` M4 |
+| 8 | F-08 Dates after the data stops | 68,040 across 24 orders; the real risk is a wrong 12-month window | `01_costing_queries.sql` G1 |
+| 9 | F-09 Movements for missing products | No money effect (120 units in 120 movements); an auditor would find rows with nothing to attach to | `10_costing_money.sql` M5 |
 
 ## Reconciliation
 
@@ -58,7 +58,7 @@ Ranked by what each fault does to a number Nana uses, not by row count.
 ### F-01: Stock counts disagree with the stock trail; products below zero — Severity: High
 
 - **What it is:** `products.stock_quantity` is meant to equal the sum of every movement in `inventory_log`. For 144 of 4,023 products it does not. 14 products have negative stock. Nothing in the schema prevents either (no `CHECK (stock_quantity >= 0)`, and stock is a stored number that any writer can change without leaving a trail).
-- **How I detected it:** Compared `stock_quantity` with `sum(change_qty)` per product (`integrity_checks.sql`, `gap_queries.sql`). Tested whether duplicate or late-dated trail rows explained the gap (they do not; see "Looked wrong, is not wrong").
+- **How I detected it:** Compared `stock_quantity` with `sum(change_qty)` per product (`01_integrity_checks.sql`, `01_gap_queries.sql`). Tested whether duplicate or late-dated trail rows explained the gap (they do not; see "Looked wrong, is not wrong").
 - **Scale:** 144 products mismatched. Net −2,375 units, gross 2,553 units. By size: 64 products short by 1–20 units (−307), 31 short by 21–40 (−930), 27 short by 41–56 (−1,227), and 22 over by a total of 89. 14 products sit below zero (−1 to −4 units). For 13 of the 14 the trail adds up exactly to the negative number, meaning the trail recorded the oversell.
 - **Effect on the client's number:** The stock figure Nana sees is wrong for 3.6% of products, mostly too low (he thinks he has less than the trail says). The below-zero products are the overselling he reported: customers paid for units that were not there. The low-stock rollup would also list these products incorrectly.
 - **What I did about it:** **Today:** I did not overwrite any stock figure, because the data cannot tell which side is right. `stock_reconciliation` lists the 144 products for a physical count (verified: 144 listed, net −2,375). 40 of them carry the note "recount, not applied" (0 of the 3,879 matching products do), so at least that part is a count that was written down and never applied. 60 gaps equal the size of one restock and 31 equal the size of one sale, consistent with a missed restock or a double-counted sale, but a fit, not proof. **Going forward:** a non-negative stock rule applies to every new write (the 14 existing negatives are left in place and listed), every sale goes through `place_order`, and every restock or physical count through `restock_product` / `correct_stock`, each writing a stock-trail row. A test count on product 7667 removed it from the list and wrote the old stock, trail and gap into the trail note; the test was rolled back.

@@ -26,11 +26,10 @@ measurement_report.md     Timings, before and after, with caveats
 improvement.md            Days of stock cover and a restock list ranked by sales value
 decisions/                ADR-001 to ADR-006 (one decision per file)
 sql/                      All SQL, plus race_test.py exactly as shipped
-evidence/                 Output of a full build and race test; clean_room_*.txt come from running the submission's own
-                          files against an empty database; naive_comparison/ holds a deliberately naive order function
-                          and its failing test runs; rollup_comparison/ holds the rollup before/after test;
-                          atomicity_test/ holds the rolled-back order test;
-                          final_rerun/   holds the re-run of the final build on the real data
+evidence/                 Two separate sets (see "Evidence: two separate sets" below). Main set: clean_room_*.txt from
+                          running the submission's own files against an empty database, naive_comparison/ (a naive
+                          order function and its failing runs), rollup_comparison/ and atomicity_test/.
+                          Final re-run set: final_rerun/ (the final code re-run on the real data, correctness only)
 requirements.txt          The one Python dependency for race_test.py
 .gitignore                Keeps data files and credentials out of the repository
 ```
@@ -85,43 +84,47 @@ The correction is the count minus what the trail already held, so the trail and 
 | Docker | 29.9.2 |
 | Python | 3.15.2 |
 | psycopg2-binary | 2.9.13 (see `requirements.txt`) |
-| Operating system | Windows with PowerShell 5.1 (bash equivalents below) |
+| Operating system | Windows. The instructions below treat bash and PowerShell as equals; every step is given for both |
 
 ## How to run it
 
-You need Docker and Python 3.
+Both shells are first-class: every step below is given for bash and for PowerShell. You need Docker and Python 3.
 
 1. Put the bundle's `data` folder (the CSV files) inside `sql/`, next to `schema.sql` and `load.sql`. The CSVs are not stored in this repository.
-2. Choose a password for the local test container (it is not stored anywhere in the repository), then start PostgreSQL 18 with a raised connection limit, from inside `sql/`.
+2. From inside `sql/`, start PostgreSQL 18.7 with a raised connection limit. Replace `<choose-a-password>` with a password of your own for this local test container; it is not stored anywhere in the repository.
 
-   PowerShell:
-   ```powershell
-   $env:KK_PASSWORD = "choose-a-local-test-password"
-   docker run -d --name kloudkart -e POSTGRES_PASSWORD=$env:KK_PASSWORD -p 127.0.0.1:5432:5432 -v "${PWD}:/lab" postgres:18.7 -c max_connections=500
-   ```
    bash:
    ```bash
-   export KK_PASSWORD="choose-a-local-test-password"
+   export KK_PASSWORD="<choose-a-password>"
    docker run -d --name kloudkart -e POSTGRES_PASSWORD="$KK_PASSWORD" -p 127.0.0.1:5432:5432 -v "$PWD:/lab" postgres:18.7 -c max_connections=500
    ```
-3. Load the data, then run the whole build (about a minute; it includes the slow "before" report on a sample). These commands are the same in PowerShell and bash:
+   PowerShell:
+   ```powershell
+   $env:KK_PASSWORD = "<choose-a-password>"
+   docker run -d --name kloudkart -e POSTGRES_PASSWORD=$env:KK_PASSWORD -p 127.0.0.1:5432:5432 -v "${PWD}:/lab" postgres:18.7 -c max_connections=500
    ```
-   docker exec -w /lab -i kloudkart psql -U postgres -v ON_ERROR_STOP=1 -f schema.sql
-   docker exec -w /lab -i kloudkart psql -U postgres -v ON_ERROR_STOP=1 -f load.sql
+3. Create the tables, load the data, then run the build. These commands are identical in bash and PowerShell. `-1` runs each file as one transaction, so a failed load leaves nothing half-loaded; `-v ON_ERROR_STOP=1` stops at the first error (`load.sql` also sets this itself, on line 10, so it is safe even when run on its own).
+   ```
+   docker exec -w /lab -i kloudkart psql -U postgres -1 -v ON_ERROR_STOP=1 -f schema.sql
+   docker exec -w /lab -i kloudkart psql -U postgres -1 -v ON_ERROR_STOP=1 -f load.sql
    docker exec -w /lab -i kloudkart psql -U postgres -f run_all.sql
+   ```
+   The build takes well under a minute. The slow before/after timing comparison (stage 6) is not part of the default build; to include it, add `-v benchmarks=1`:
+   ```
+   docker exec -w /lab -i kloudkart psql -U postgres -v benchmarks=1 -f run_all.sql
    ```
 4. Run the concurrency test, unmodified, from `sql/`.
 
-   PowerShell:
-   ```powershell
-   pip install -r ../requirements.txt
-   $env:DATABASE_URL = "postgresql://postgres:$($env:KK_PASSWORD)@127.0.0.1:5432/postgres"
-   python race_test.py
-   ```
    bash:
    ```bash
    pip install -r ../requirements.txt
    export DATABASE_URL="postgresql://postgres:${KK_PASSWORD}@127.0.0.1:5432/postgres"
+   python race_test.py
+   ```
+   PowerShell:
+   ```powershell
+   pip install -r ../requirements.txt
+   $env:DATABASE_URL = "postgresql://postgres:$($env:KK_PASSWORD)@127.0.0.1:5432/postgres"
    python race_test.py
    ```
 
@@ -129,22 +132,35 @@ Expected result: `run_all.sql` finishes with "DONE" and no `ERROR` line (on a fr
 
 ## Script map (run order)
 
-`run_all.sql` runs these in order. There is no `06_` file: stage 6 was the performance work, which lives in `before_report.sql` and `after_report.sql`.
+Every script in `sql/` is named `NN_name.sql`, where `NN` is its stage; scripts in the same stage share the number. Only the three files supplied with the brief keep their own names: `schema.sql`, `load.sql` and `race_test.py`. `run_all.sql` runs the stages in this order.
 
 | Stage | Script | What it does | Changes data or schema? |
 |---|---|---|---|
 | Setup | `schema.sql`, `load.sql` | Shipped with the bundle: create the six tables and load the CSVs | Creates tables |
-| 1 Diagnosis | `integrity_checks.sql`, `contract_checks.sql`, `costing_queries.sql`, `gap_queries.sql`, `waterfall.sql` | 24 integrity checks, 10 null/range contract checks, costing of each fault, the stock-gap analysis, the order reconciliation | No (read-only) |
+| 0 Shared definitions | `00_helpers.sql` | `clean_status()`: the one mapping of the 15 status spellings to 5 states, used by every later script | Adds a function |
+| 1 Diagnosis | `01_integrity_checks.sql`, `01_contract_checks.sql`, `01_costing_queries.sql`, `01_gap_queries.sql`, `01_waterfall.sql` | 24 integrity checks; 13 contract checks (10 null and range checks, all 0, and 3 duplicate checks that match reported findings); costing of each fault; the stock-gap analysis; the order reconciliation | No (read-only) |
 | 2 Fixes | `02_fixes.sql` | Clean status column, quarantine tables, rules for new rows, stock reconciliation view | Yes (additive) |
 | 3 Overselling | `03_place_order.sql` | Number sequences, non-negative stock rule, `place_order` | Yes (additive) |
-| 4 Report | `before_report.sql`, `after_report.sql`, `04_monday_report.sql` | Slow "before" on a sample, one-pass "after", then the stored report, top 100 and running totals | Yes: adds the lookup shortcut and stored reports |
+| 4 Report | `04_monday_report.sql` | The lookup shortcut, the stored report, the masked top 100, running totals, `refresh_reports()` | Yes (index, stored reports, views) |
 | 5 Rollup | `05_category_rollup.sql` | Recursive category walk, low-stock rollup, loop report | Yes (views) |
+| 6 Benchmarks (optional) | `06_before_report.sql`, `06_after_report.sql` | The slow "before" report on samples, and the one-pass "after" without and with the shortcut. Run only with `-v benchmarks=1` | No (drops and recreates the shortcut, leaving the database as it was) |
 | 7 Audit trail | `07_audit_trail.sql` | `restock_product`, `correct_stock`, `stock_trail` view; its tests are rolled back | Yes (additive) |
-| Improvement | `08_improvement.sql`, `08b_improvement_value.sql` | Days of stock cover, restock list ranked by sales value | Yes (views) |
-| Permissions | `09_permissions.sql` | Application role that can read everything but change stock only through the routines | Yes (role and grants) |
-| Not in the build | `verify_claims.sql`, `costing_money.sql` | Re-check the figures quoted in `data_findings.md`, and put a rough money value on the findings that had only a count | No (read-only) |
+| 8 Improvement | `08_improvement.sql`, `08_improvement_value.sql` | Days of stock cover, restock list ranked by sales value | Yes (views) |
+| 9 Permissions | `09_permissions.sql` | Application role that can read everything but change stock only through the routines | Yes (role and grants) |
+| 10 Not in the build | `10_verify_claims.sql`, `10_costing_money.sql` | Run on their own after the build: re-check the figures quoted in `data_findings.md`, and put a rough money value on the findings that had only a count | No (read-only) |
 
 Two comparison scripts sit with their evidence instead of in `sql/`, because they are not part of the solution: `evidence/naive_comparison/naive_place_order.sql` (a deliberately naive order function) and `evidence/rollup_comparison/rollup_before_after.sql`.
+
+## Evidence: two separate sets
+
+The `evidence/` folder holds two sets of results. Keep them apart when reading.
+
+| Set | Where | Environment | Use it for |
+|---|---|---|---|
+| Main evidence | `evidence/clean_room_*.txt`, `costing_money_results.txt`, `naive_comparison/`, `atomicity_test/`, `rollup_comparison/` | PostgreSQL 18.7 on the Windows laptop described in `measurement_report.md` | Every timing quoted in the write-ups, and the comparisons behind the ADRs |
+| Final re-run | `evidence/final_rerun/` | PostgreSQL 16.15 on Linux | Correctness only: the final code gives the same figures. Its timings come from a different machine and are not compared with the main set |
+
+The main evidence was produced before the final review renamed the scripts to the `NN_` scheme, so the file names printed inside those logs are the earlier ones (for example `integrity_checks.sql` for today's `01_integrity_checks.sql`). The re-run in `evidence/final_rerun/` uses the current names.
 
 ## Keeping the report fresh
 
@@ -163,14 +179,14 @@ Run it before each Monday reading: from the application's job runner, from Windo
 ## Data and privacy
 
 - The CSVs hold customer names, emails and phone numbers (lab data). They are not in this repository, and `.gitignore` excludes them.
-- No credentials are stored here. The test container's password comes from an environment variable you set.
-- The `top_100_customers` view shows names and emails for the top 100 customers, because Adwoa needs to know who they are. Drop those two columns from the view if the report is shared more widely. The saved build logs in `evidence/` show the same top-10 table (check C5) with names and emails masked; they were masked after the run, and no figure was changed.
-- Bad rows are copied to `quarantine_*` tables, never deleted (ADR-005). The quarantine tables are a snapshot of the load; later faults are caught by the rules and counted by `integrity_checks.sql`.
+- No credentials are stored here. The test container's password comes from an environment variable you set; the instructions show it as the placeholder `<choose-a-password>`.
+- The Monday top 100 is masked by default: `top_100_customers` shows initials and a masked email (for example `N. D.` and `n***@gmail.com`). When Adwoa needs to contact a customer, `top_100_customers_with_contact` shows full names and emails. The saved build logs in `evidence/` show the top-10 table masked.
+- Bad rows are copied to `quarantine_*` tables, never deleted (ADR-005). The quarantine tables are a snapshot of the load; later faults are caught by the rules and counted by `01_integrity_checks.sql`.
 
 ## Things to know
 
 - The overselling guarantee holds only if every sale goes through `place_order`. For the application this is now enforced: its role cannot edit stock directly (`09_permissions.sql`). The database owner still can, so manual edits should not be made as the owner.
 - Stock counts are never overwritten; the 144 mismatched products are listed for a physical count (ADR-005).
-- The 12-month report window ends on 31 August 2026, the last day of real data, and is a setting (ADR-006). The diagnosis and benchmark scripts use the same dates as fixed values, so their results stay reproducible.
+- The 12-month report window ends on 31 August 2026, the last day of real data, and is a setting (ADR-006). The diagnosis and benchmark scripts use the same dates as fixed values, each marked in the script, so their results stay reproducible.
 - The "before" report time is extrapolated from 200 and 400 customers, not run in full.
 - The flash-sale test is a simulation on one laptop, not a real sale.

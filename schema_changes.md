@@ -22,7 +22,7 @@ The brief says schema changes are fine if documented, because Kloud Kart's team 
 | `products` | Rule `products_category_fk` (`NOT VALID`) | `02_fixes.sql` | Category links must exist |
 | `products` | `stock_quantity` and `price` made `NOT NULL`; rule `products_price_positive` (validated) | `03_place_order.sql` | A blank stock level let an order through without limit, and a blank price made the order routine fail. Every existing row passes (final review) |
 | `categories` | None | | The loop and the missing parent are reported, not repaired (ADR-004) |
-| `customers` | None | | Duplicates are flagged, not merged (ADR-005) |
+| `customers` | No `UNIQUE` rule on `email`, on purpose. The 533 shared-email groups are kept and flagged in the report (`shares_email`) | | Decision: keep every account, flag, do not merge (decision 17, ADR-005). The same email with a different phone may be two people, so a `UNIQUE` rule needs the merge decision first. `01_contract_checks.sql` counts the groups on every run |
 
 **What `NOT VALID` means.** The rule is enforced on every new row and every update, but the rows already in the table are not checked, so the known bad rows do not block the change. They are listed in the quarantine tables below. After they are resolved, `ALTER TABLE <table> VALIDATE CONSTRAINT <rule>;` makes the rule apply to everything.
 
@@ -44,6 +44,12 @@ The quarantine tables are copies. The original rows are still in the main tables
 ## New sequences
 
 `orders_order_id_seq`, `order_items_order_item_id_seq`, `inventory_log_log_id_seq`. Each starts above the highest existing id. Gaps in the numbers are normal (a rolled-back order uses a number).
+
+## Shared function
+
+| Function | Does | Added in |
+|---|---|---|
+| `clean_status(text)` | Maps the 15 raw status spellings to the 5 states. The only place this mapping is defined; the `status_clean` column and every diagnosis script use it | `00_helpers.sql` |
 
 ## New routines (the only supported ways to change stock)
 
@@ -76,7 +82,7 @@ Both have unique lookup shortcuts (`mv_customer_spend_pk`, `mv_customer_monthly_
 
 ## New views (read-only, change no data)
 
-`report_window`, `top_100_customers`, `category_closure`, `low_stock_rollup`, `low_stock_by_category`, `category_problems`, `stock_reconciliation`, `stock_trail`, `product_cover`, `restock_priority`, `restock_priority_by_value`, `at_risk_by_category`.
+`report_window`, `top_100_customers` (masked: initials and masked email), `top_100_customers_with_contact` (full names and emails), `category_closure`, `low_stock_rollup`, `low_stock_by_category`, `category_problems`, `stock_reconciliation`, `stock_trail`, `product_cover`, `cover_status_priority` (the order in which cover statuses need action), `restock_priority`, `restock_priority_by_value`, `at_risk_by_category`.
 
 ## What this does not do
 
@@ -86,4 +92,4 @@ Both have unique lookup shortcuts (`mv_customer_spend_pk`, `mv_customer_monthly_
 
 ## How to remove it
 
-Everything above is additive. To undo it, drop the role `kloudkart_app` (after `REASSIGN`/`DROP OWNED` if logins were added), the views, stored reports, routines, quarantine tables and `report_settings`; then drop the rules, the numbering defaults, the sequences, the lookup shortcut, the `status_clean` column, the `NOT NULL` settings on `products`, and `products_price_positive`. No original column or row is touched.
+Everything above is additive. To undo it, drop the role `kloudkart_app` (after `REASSIGN`/`DROP OWNED` if logins were added), the views, stored reports, routines, quarantine tables and `report_settings`; then drop the rules, the numbering defaults, the sequences, the lookup shortcut, the `status_clean` column, the `NOT NULL` settings on `products`, and `products_price_positive`; drop the `clean_status` function last, because the `status_clean` column uses it. No original column or row is touched.

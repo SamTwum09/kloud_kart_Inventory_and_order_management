@@ -98,6 +98,7 @@ Both shells are first-class: every step below is given for bash and for PowerShe
    export KK_PASSWORD="<choose-a-password>"
    docker run -d --name kloudkart -e POSTGRES_PASSWORD="$KK_PASSWORD" -p 127.0.0.1:5432:5432 -v "$PWD:/lab" postgres:18.7 -c max_connections=500
    ```
+   Windows Git Bash or MSYS2/UCRT64 only: these shells rewrite paths such as `/lab` before Docker sees them, which fails with "Cwd must be an absolute path". Run `export MSYS_NO_PATHCONV=1` first, and use `-v "$(pwd -W):/lab"` instead of `-v "$PWD:/lab"`.
    PowerShell:
    ```powershell
    $env:KK_PASSWORD = "<choose-a-password>"

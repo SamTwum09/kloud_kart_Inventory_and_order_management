@@ -1,0 +1,58 @@
+Timing is on.
+=== N1. brute force: a separate recursive walk for every category, run 1
+ categories | low_stock_total 
+------------+-----------------
+         94 |            6253
+(1 row)
+
+Time: 67.197 ms
+=== N1. brute force, run 2
+ categories | low_stock_total 
+------------+-----------------
+         94 |            6253
+(1 row)
+
+Time: 31.821 ms
+=== N2. the delivered rollup: one walk, then a join (same totals expected), run 1
+ categories | low_stock_total 
+------------+-----------------
+         94 |            6253
+(1 row)
+
+Time: 10.696 ms
+=== N2. delivered rollup, run 2
+ categories | low_stock_total 
+------------+-----------------
+         94 |            6253
+(1 row)
+
+Time: 10.496 ms
+=== N2. delivered rollup, run 3
+ categories | low_stock_total 
+------------+-----------------
+         94 |            6253
+(1 row)
+
+Time: 3.950 ms
+=== N3. textbook recursive walk with NO loop guard, starting at category 9001 (capped at 3 seconds)
+SET
+Time: 0.361 ms
+psql:rollup_before_after.sql:44: ERROR:  canceling statement due to statement timeout
+Time: 3004.525 ms (00:03.005)
+RESET
+Time: 0.226 ms
+=== N4. walk down from the top-level categories only (no loop guard needed): what it can see
+ products_it_sees | low_stock_it_sees | low_stock_really 
+------------------+-------------------+------------------
+             3980 |              1931 |             1949
+(1 row)
+
+Time: 1.678 ms
+=== N5. fixed-depth joins: low-stock products by how deep their category sits (level 0 = top)
+ level | products | low_stock_products 
+-------+----------+--------------------
+     2 |     3074 |               1477
+     3 |      906 |                454
+(2 rows)
+
+Time: 1.962 ms

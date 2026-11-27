@@ -1,0 +1,114 @@
+﻿race_test.py — Kloud Kart order placement under contention
+==================================================================
+  place_order found: place_order(p_customer_id bigint, p_product_id bigint, p_quantity integer)
+
+Test 1 — two buyers, one unit, 25 rounds
+        [  0] success=True order_id=659386    10.0ms msg='Order placed' err=''
+        [  1] success=True order_id=659385     6.9ms msg='Order placed' err=''
+        [  0] success=True order_id=659387     5.8ms msg='Order placed' err=''
+        [  1] success=True order_id=659388     8.5ms msg='Order placed' err=''
+        [  0] success=True order_id=659389     4.4ms msg='Order placed' err=''
+        [  1] success=True order_id=659390     6.9ms msg='Order placed' err=''
+        [  0] success=True order_id=659391     5.7ms msg='Order placed' err=''
+        [  1] success=True order_id=659392     8.2ms msg='Order placed' err=''
+        [  0] success=True order_id=659393     5.2ms msg='Order placed' err=''
+        [  1] success=True order_id=659394     7.9ms msg='Order placed' err=''
+        [  0] success=True order_id=659396     7.3ms msg='Order placed' err=''
+        [  1] success=True order_id=659395     5.3ms msg='Order placed' err=''
+        [  0] success=True order_id=659397     6.1ms msg='Order placed' err=''
+        [  1] success=True order_id=659398     8.4ms msg='Order placed' err=''
+        [  0] success=True order_id=659399     5.0ms msg='Order placed' err=''
+        [  1] success=True order_id=659400     7.4ms msg='Order placed' err=''
+        [  0] success=True order_id=659402     7.1ms msg='Order placed' err=''
+        [  1] success=True order_id=659401     4.8ms msg='Order placed' err=''
+        [  0] success=True order_id=659404     7.1ms msg='Order placed' err=''
+        [  1] success=True order_id=659403     4.6ms msg='Order placed' err=''
+        [  0] success=True order_id=659406     8.1ms msg='Order placed' err=''
+        [  1] success=True order_id=659405     5.4ms msg='Order placed' err=''
+        [  0] success=True order_id=659407     7.3ms msg='Order placed' err=''
+        [  1] success=True order_id=659408    11.0ms msg='Order placed' err=''
+        [  0] success=True order_id=659409     7.9ms msg='Order placed' err=''
+        [  1] success=True order_id=659410    12.6ms msg='Order placed' err=''
+        [  0] success=True order_id=659411     6.1ms msg='Order placed' err=''
+        [  1] success=True order_id=659412     9.6ms msg='Order placed' err=''
+        [  0] success=True order_id=659413     4.7ms msg='Order placed' err=''
+        [  1] success=True order_id=659414     7.3ms msg='Order placed' err=''
+        [  0] success=True order_id=659416    14.2ms msg='Order placed' err=''
+        [  1] success=True order_id=659415     9.5ms msg='Order placed' err=''
+        [  0] success=True order_id=659418    11.6ms msg='Order placed' err=''
+        [  1] success=True order_id=659417     7.8ms msg='Order placed' err=''
+        [  0] success=True order_id=659419     9.6ms msg='Order placed' err=''
+        [  1] success=True order_id=659420    14.0ms msg='Order placed' err=''
+        [  0] success=True order_id=659422    15.4ms msg='Order placed' err=''
+        [  1] success=True order_id=659421    10.1ms msg='Order placed' err=''
+        [  0] success=True order_id=659424    15.1ms msg='Order placed' err=''
+        [  1] success=True order_id=659423    10.6ms msg='Order placed' err=''
+        [  0] success=True order_id=659425     6.0ms msg='Order placed' err=''
+        [  1] success=True order_id=659426     9.0ms msg='Order placed' err=''
+        [  0] success=True order_id=659427     5.0ms msg='Order placed' err=''
+        [  1] success=True order_id=659428     7.7ms msg='Order placed' err=''
+        [  0] success=True order_id=659429     6.9ms msg='Order placed' err=''
+        [  1] success=True order_id=659430     9.7ms msg='Order placed' err=''
+        [  0] success=True order_id=659431     5.1ms msg='Order placed' err=''
+        [  1] success=True order_id=659432     7.2ms msg='Order placed' err=''
+        [  0] success=True order_id=659434     6.8ms msg='Order placed' err=''
+        [  1] success=True order_id=659433     4.7ms msg='Order placed' err=''
+  FAIL  round 0: 2 calls succeeded, expected exactly 1
+  FAIL  round 0: 0 calls were refused, expected exactly 1
+  FAIL  round 0: stock ended at -1, expected 0
+  FAIL  round 0: 2 orders contain the product, expected 1
+  FAIL  round 1: 2 calls succeeded, expected exactly 1
+  FAIL  round 1: 0 calls were refused, expected exactly 1
+  FAIL  round 1: stock ended at -1, expected 0
+  FAIL  round 1: 2 orders contain the product, expected 1
+  FAIL  round 2: 2 calls succeeded, expected exactly 1
+  FAIL  round 2: 0 calls were refused, expected exactly 1
+  FAIL  round 2: stock ended at -1, expected 0
+  FAIL  round 2: 2 orders contain the product, expected 1
+  FAIL  round 3: 2 calls succeeded, expected exactly 1
+  FAIL  round 3: 0 calls were refused, expected exactly 1
+  FAIL  round 3: stock ended at -1, expected 0
+  FAIL  round 3: 2 orders contain the product, expected 1
+  FAIL  round 4: 2 calls succeeded, expected exactly 1
+  FAIL  round 4: 0 calls were refused, expected exactly 1
+  FAIL  round 4: stock ended at -1, expected 0
+  FAIL  round 4: 2 orders contain the product, expected 1
+  FAIL  25/25 rounds failed. A race that fails sometimes is the race Nana already has.
+
+Test 2 — flash sale: 400 buyers, 50 units
+        400 sold, 0 refused, 0 errored, wall clock 3.38s
+  FAIL  400 calls succeeded, expected exactly 50
+  FAIL  stock ended at -350, expected 0  <-- oversold
+
+Test 3 — asking for more than exists
+  ok    refused cleanly, stock untouched
+
+Test 4 — audit trail after contention
+  ok    12 sold, 12 movements recorded
+
+==================================================================
+FAILED — 23 problem(s):
+  - round 0: 2 calls succeeded, expected exactly 1
+  - round 0: 0 calls were refused, expected exactly 1
+  - round 0: stock ended at -1, expected 0
+  - round 0: 2 orders contain the product, expected 1
+  - round 1: 2 calls succeeded, expected exactly 1
+  - round 1: 0 calls were refused, expected exactly 1
+  - round 1: stock ended at -1, expected 0
+  - round 1: 2 orders contain the product, expected 1
+  - round 2: 2 calls succeeded, expected exactly 1
+  - round 2: 0 calls were refused, expected exactly 1
+  - round 2: stock ended at -1, expected 0
+  - round 2: 2 orders contain the product, expected 1
+  - round 3: 2 calls succeeded, expected exactly 1
+  - round 3: 0 calls were refused, expected exactly 1
+  - round 3: stock ended at -1, expected 0
+  - round 3: 2 orders contain the product, expected 1
+  - round 4: 2 calls succeeded, expected exactly 1
+  - round 4: 0 calls were refused, expected exactly 1
+  - round 4: stock ended at -1, expected 0
+  - round 4: 2 orders contain the product, expected 1
+  - 25/25 rounds failed. A race that fails sometimes is the race Nana already has.
+  - 400 calls succeeded, expected exactly 50
+  - stock ended at -350, expected 0  <-- oversold
+

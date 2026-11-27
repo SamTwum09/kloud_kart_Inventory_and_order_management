@@ -1,0 +1,74 @@
+=== Q1. sale vs restock rows in the stock trail (doc says 262,088 sales, 18,857 restocks)
+   reason   |  rows  |  units  | positive_rows | negative_rows 
+------------+--------+---------+---------------+---------------
+ sale       | 262088 | -412645 |             0 |        262088
+ restock    |  18857 |  671371 |         18857 |             0
+ return     |    564 |    1017 |           564 |             0
+ correction |    485 |    -528 |           195 |           290
+ damage     |    268 |    -622 |             0 |           268
+ stock_take |     90 |       0 |             0 |             0
+(6 rows)
+
+=== Q2. stock_take rows with a change of 0 (doc says 90)
+ count 
+-------
+    90
+(1 row)
+
+=== Q3. orphan stock-trail rows: distinct product ids (doc says 111) and ids range
+ rows | distinct_ids | min_id | max_id 
+------+--------------+--------+--------
+  120 |          111 |  99011 |  99999
+(1 row)
+
+=== Q4. orphan order lines: units (earlier profiling said 968)
+ lines | units 
+-------+-------
+   692 |   968
+(1 row)
+
+=== Q5. order lines whose price differs from the list price (doc says 3,964)
+ lines_price_differs 
+---------------------
+                3964
+(1 row)
+
+=== Q6. duplicate-email groups that differ only in capitals (doc says 128)
+ groups_only_capitals_differ 
+-----------------------------
+                         128
+(1 row)
+
+=== Q7. duplicate-email groups: same phone or different phone
+ groups | same_phone | different_phones 
+--------+------------+------------------
+    533 |          0 |              533
+(1 row)
+
+=== Q8. the ratio pattern: total_amount / line total for the 2,124 orders with no bad line
+ ratio | orders 
+-------+--------
+  0.75 |    415
+  0.90 |    401
+  1.10 |    399
+  1.25 |    391
+  0.50 |    114
+  0.99 |     41
+  1.00 |     25
+  0.98 |     24
+  0.97 |     21
+  0.51 |     19
+(10 rows)
+
+=== Q9. products in the loop category and their stock (doc says 6 products, 440 units)
+ products | units 
+----------+-------
+        6 |   440
+(1 row)
+
+=== Q10. the 40 post-cutoff trail rows by reason
+ reason | count 
+--------+-------
+ sale   |    40
+(1 row)
+

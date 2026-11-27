@@ -1,0 +1,36 @@
+=== M1. stock gaps at list price
+ products | gross_units | gross_value | value_stock_below_trail 
+----------+-------------+-------------+-------------------------
+      144 |        2553 |     3865699 |                 3760984
+(1 row)
+
+=== M2. below-zero products: units sold that did not exist, at list price
+ products | units | refund_exposure 
+----------+-------+-----------------
+       14 |    27 |           20628
+(1 row)
+
+=== M3. loop category 9001: stock value
+ products | units | stock_value 
+----------+-------+-------------
+        6 |   440 |     1703523
+(1 row)
+
+=== M4. orphan order lines
+ lines | units | value  
+-------+-------+--------
+   692 |   968 | 826328
+(1 row)
+
+=== M5. orphan stock-trail rows
+ rows | units 
+------+-------
+  120 |   120
+(1 row)
+
+=== M6. sales understated by the naive status filter
+ understated 
+-------------
+   273128670
+(1 row)
+

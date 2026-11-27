@@ -1,0 +1,935 @@
+##### DIAGNOSIS (read-only)
+                       check_name                       |    kind     |  n   
+--------------------------------------------------------+-------------+------
+ categories: member of a cycle                          | TREE RULE   |    2
+ categories: parent does not exist                      | FOREIGN KEY |    1
+ customers: email groups used more than once            | UNIQUE      |  533
+ customers: rows inside those duplicate groups          | UNIQUE      | 1068
+ inventory_log: dated after 2026-08-31                  | CHECK       |   40
+ inventory_log: product does not exist                  | FOREIGN KEY |  120
+ inventory_log: repeated identical rows (extra copies)  | UNIQUE      |  519
+ order_items: order does not exist                      | FOREIGN KEY |  692
+ order_items: product does not exist                    | FOREIGN KEY |    0
+ order_items: quantity 999 or more                      | CHECK       |    6
+ order_items: same product twice in one order (rows)    | UNIQUE?     |  616
+ order_items: unit_price null                           | NOT NULL    |  148
+ order_items: unit_price zero or negative               | CHECK       |  152
+ orders: customer does not exist                        | FOREIGN KEY |  210
+ orders: customer is null                               | NOT NULL    |    0
+ orders: dated after 2026-08-31 (data ends then)        | CHECK       |   24
+ orders: distinct raw status spellings                  | CHECK       |   15
+ orders: distinct statuses after cleaning               | CHECK       |    5
+ orders: no order lines at all                          | FOREIGN KEY |    0
+ orders: total_amount differs from sum of lines (>0.01) | RULE        | 2398
+ products: category does not exist                      | FOREIGN KEY |    0
+ products: negative stock                               | CHECK       |   14
+ products: no category (null, may be deliberate)        | NULL        |   37
+ products: stock differs from sum of movements          | RULE        |  144
+(24 rows)
+
+=== A. order status: cleaned spellings, count and value
+ status_clean | orders |   value   
+--------------+--------+-----------
+ cancelled    |  12697 |  38163973
+ completed    | 111351 | 339609366
+ pending      |  16009 |  48499633
+ refunded     |   6479 |  19834083
+ shipped      |  12848 |  40956905
+(5 rows)
+
+=== B. what a naive filter (status = completed) misses
+             filter             | orders |   value   
+--------------------------------+--------+-----------
+ naive: status = completed      |  22091 |  66480696
+ cleaned: complete or completed | 111351 | 339609366
+(2 rows)
+
+=== C. orders whose customer does not exist
+          what          | orders | distinct_ids |   value   
+------------------------+--------+--------------+-----------
+ orphan-customer orders |    210 |          190 |    665181
+ all orders             | 159384 |        39842 | 487063960
+(2 rows)
+
+=== D1. duplicate customers: how much is split across two rows
+ customer_rows | distinct_people_by_email | rows_in_dup_groups | orders_on_dup_rows | value_on_dup_rows 
+---------------+--------------------------+--------------------+--------------------+-------------------
+         40420 |                    39885 |               1068 |               4240 |          12875754
+(1 row)
+
+=== D2. top-100 spenders: how many differ if duplicates are merged (cancelled excluded)
+ in_merged_top100_but_missing_from_raw | in_raw_top100_but_not_merged 
+---------------------------------------+------------------------------
+                                     1 |                            1
+(1 row)
+
+=== E1. stock counts vs movement log
+ products_mismatched | net_units_off | gross_units_off | negative_stock_products 
+---------------------+---------------+-----------------+-------------------------
+                 144 |         -2375 |            2553 |                      14
+(1 row)
+
+=== E2. do duplicate / post-cutoff log rows explain the stock mismatches?
+           vname           | products_mismatched 
+---------------------------+---------------------
+ dedup + before 2026-09-01 |                 549
+ dedup                     |                 514
+ raw                       |                 144
+(3 rows)
+
+=== F1. order totals that disagree with their lines: with / without a bad line
+ order_has_bad_line | orders | net_diff | gross_diff 
+--------------------+--------+----------+------------
+ f                  |   2124 |  -846318 |    1688959
+ t                  |    274 | -2631234 |    3525775
+(2 rows)
+
+=== F2. orders with no usable line total (all line prices null)
+ orders_where_line_total_is_null 
+---------------------------------
+                              28
+(1 row)
+
+=== F3. the absurd quantities and what total_amount says about those orders
+ order_id | quantity | unit_price | total_amount |  status   
+----------+----------+------------+--------------+-----------
+   551664 |      999 |     827.35 |      1879.21 | completed
+   569332 |      999 |    1143.30 |     14794.09 | Cancelled
+   583621 |     9999 |      87.35 |        87.35 | canceled
+   600888 |      999 |      99.05 |      4017.21 | shipped
+   620022 |      999 |      20.13 |        20.13 | Completed
+   637704 |     9999 |      11.23 |      1794.61 | pending
+(6 rows)
+
+=== G1. orders after the data cliff (2026-09-01 onward)
+ orders | value | dated_after_today |      earliest       |       latest        
+--------+-------+-------------------+---------------------+---------------------
+     24 | 68040 |                16 | 2026-09-06 15:03:00 | 2027-08-20 19:30:00
+(1 row)
+
+=== G2. daily order volume around the cliff
+    day     | orders 
+------------+--------
+ 2026-08-26 |   1425
+ 2026-08-27 |   1063
+ 2026-08-28 |    952
+ 2026-08-29 |   1014
+ 2026-08-30 |    970
+ 2026-08-31 |   1092
+ 2026-09-06 |      1
+(7 rows)
+
+=== G3. daily volume: average of last 30 normal days, and peak day ever
+ avg_orders_per_day_aug 
+------------------------
+                   1173
+                   2274
+(2 rows)
+
+=== H. the odd categories (id 9000 and up) and what sits in them
+ category_id |    category_name    | parent_id | products | stock 
+-------------+---------------------+-----------+----------+-------
+        9001 | Seasonal Promotions |      9002 |        6 |   440
+        9002 | Promotions          |      9001 |        0 |     0
+        9003 | Clearance           |      8999 |        0 |     0
+        9004 | Flash Sale Items    |           |        0 |     0
+        9005 | Back to School      |      9004 |        0 |     0
+(5 rows)
+
+=== I1. size of the gaps (stock minus sum of movements)
+ gap_bucket  | products | units 
+-------------+----------+-------
+ 0 (matches) |     3879 |     0
+ -20 to -1   |       64 |  -307
+ -40 to -21  |       31 |  -930
+ -56 to -41  |       27 | -1227
+ positive    |       22 |    89
+(5 rows)
+
+=== I2. which explanation fits? gap products vs matching products
+ has_gap | products | has_any_note | has_recount_not_applied | has_correction | has_stock_take | gap_equals_a_restock_size | gap_equals_a_sale_size 
+---------+----------+--------------+-------------------------+----------------+----------------+---------------------------+------------------------
+ f       |     3879 |          367 |                       0 |            426 |             89 |                         0 |                      0
+ t       |      144 |           56 |                      40 |             57 |              1 |                        60 |                     31
+(2 rows)
+
+=== I3. the 12 biggest gaps, with what the log holds for each
+ product_id | stock_quantity | gap | sales | restocks | returns | corrections | damage | log_rows 
+------------+----------------+-----+-------+----------+---------+-------------+--------+----------
+       7667 |            220 | -56 |   -99 |      375 |         |             |        |       68
+       7765 |            400 | -49 |  -109 |      558 |         |             |        |       75
+       5769 |            220 | -48 |  -112 |      380 |         |             |        |       85
+       6769 |             90 | -48 |  -112 |      247 |       3 |             |        |       76
+       7665 |             60 | -48 |  -146 |      253 |       1 |             |        |       93
+       8292 |              3 | -48 |  -109 |      165 |         |             |     -5 |       71
+       8420 |            220 | -48 |   -68 |      336 |         |             |        |       61
+       5255 |             60 | -47 |   -96 |      199 |       4 |             |        |       73
+       7211 |             90 | -47 |  -112 |      249 |         |             |        |       70
+       8715 |             60 | -47 |  -123 |      230 |         |             |        |       81
+       5605 |            140 | -46 |   -90 |      276 |         |             |        |       67
+       5830 |             35 | -46 |   -84 |      160 |         |           5 |        |       64
+(12 rows)
+
+=== I4. the 14 negative-stock products: do they also have a gap?
+ product_id | stock_quantity | gap | moved 
+------------+----------------+-----+-------
+       5005 |             -4 |   0 |    -4
+       5057 |             -4 |   0 |    -4
+       5322 |             -2 |   0 |    -2
+       5391 |             -4 |   0 |    -4
+       6148 |             -1 |   0 |    -1
+       6295 |             -1 |  -4 |     3
+       6392 |             -1 |   0 |    -1
+       6399 |             -1 |   0 |    -1
+       7049 |             -1 |   0 |    -1
+       7390 |             -3 |   0 |    -3
+       8107 |             -2 |   0 |    -2
+       8353 |             -1 |   0 |    -1
+       8659 |             -1 |   0 |    -1
+       8862 |             -1 |   0 |    -1
+(14 rows)
+
+=== W. order waterfall for the Monday report
+ n |                  stage                  | orders | delta_orders |   value   | delta_value 
+---+-----------------------------------------+--------+--------------+-----------+-------------
+ 1 | 1. all orders loaded                    | 159384 |              | 487063960 |            
+ 2 | 2. minus cancelled / refunded / pending | 124199 |       -35185 | 380566271 |  -106497689
+ 3 | 3. minus customer does not exist        | 124044 |         -155 | 380138602 |     -427669
+ 4 | 4. minus dated after 2026-08-31         | 124025 |          -19 | 380090163 |      -48439
+(4 rows)
+
+=== W2. of the orders that survive, how many have a lines-vs-total disagreement
+ surviving_orders | total_disagrees_with_lines | gross_diff 
+------------------+----------------------------+------------
+           124025 |                       1860 |    2564703
+(1 row)
+
+=== W3. customers who would appear on the report
+ customers_with_counted_orders | distinct_emails 
+-------------------------------+-----------------
+                         38581 |           38095
+(1 row)
+
+##### STAGE 2: fixes
+ALTER TABLE
+DO
+SELECT 210
+SELECT 692
+SELECT 120
+SELECT 306
+SELECT 24
+DO
+CREATE VIEW
+=== check: clean status counts
+ status_clean | count  
+--------------+--------
+ cancelled    |  12697
+ completed    | 111351
+ pending      |  16009
+ refunded     |   6479
+ shipped      |  12848
+(5 rows)
+
+=== check: quarantine table sizes
+       q        | count 
+----------------+-------
+ no_customer    |   210
+ items_no_order |   692
+ log_no_product |   120
+ bad_lines      |   306
+ future_orders  |    24
+(5 rows)
+
+=== check: reconciliation view
+ products_listed | net_gap 
+-----------------+---------
+             144 |   -2375
+(1 row)
+
+##### STAGE 3: order placement
+CREATE SEQUENCE
+CREATE SEQUENCE
+CREATE SEQUENCE
+ setval 
+--------
+ 659384
+(1 row)
+
+ setval  
+---------
+ 1236559
+(1 row)
+
+ setval 
+--------
+ 982487
+(1 row)
+
+ALTER TABLE
+ALTER TABLE
+ALTER TABLE
+ALTER SEQUENCE
+ALTER SEQUENCE
+ALTER SEQUENCE
+DO
+CREATE FUNCTION
+COMMENT
+##### STAGE 4: report before and after
+Timing is on.
+SET
+Time: 0.457 ms
+ANALYZE
+Time: 133.164 ms
+=== B1. naive correlated report, 200 customers
+ customers |   spent    | orders | spent_12m  
+-----------+------------+--------+------------
+       200 | 1698589.46 |    589 | 1660383.97
+(1 row)
+
+Time: 10006.285 ms (00:10.006)
+=== B2. same, 400 customers (does time double?)
+ customers |   spent    | orders | spent_12m  
+-----------+------------+--------+------------
+       400 | 3483609.73 |   1201 | 3327675.39
+(1 row)
+
+Time: 17967.146 ms (00:17.967)
+=== B3. the plan for 20 customers (read it inside out: look for Seq Scan and loops=)
+                                                                                       QUERY PLAN                                                                                       
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Index Only Scan using customers_pkey on customers c  (cost=0.29..80972.28 rows=19 width=36) (actual time=20.320..360.870 rows=20.00 loops=1)
+   Index Cond: ((customer_id >= 100001) AND (customer_id <= 100020))
+   Heap Fetches: 0
+   Index Searches: 1
+   Buffers: shared hit=29443
+   SubPlan 1
+     ->  Aggregate  (cost=4261.23..4261.24 rows=1 width=32) (actual time=18.038..18.038 rows=1.00 loops=20)
+           Buffers: shared hit=29440
+           ->  Seq Scan on orders o  (cost=0.00..4261.22 rows=4 width=7) (actual time=5.514..18.027 rows=3.20 loops=20)
+                 Filter: ((status_clean = ANY ('{completed,shipped}'::text[])) AND (order_date < '2026-09-01 00:00:00'::timestamp without time zone) AND (customer_id = c.customer_id))
+                 Rows Removed by Filter: 159381
+                 Buffers: shared hit=29440
+ Planning:
+   Buffers: shared hit=6
+ Planning Time: 0.133 ms
+ Execution Time: 360.906 ms
+(16 rows)
+
+Time: 361.749 ms
+Timing is on.
+psql:after_report.sql:6: NOTICE:  index "orders_customer_date_idx" does not exist, skipping
+DROP INDEX
+Time: 6.865 ms
+VACUUM
+Time: 111.998 ms
+Time: 47.338 ms
+busiest customer id: 134846
+##### PART 1: one-pass report, NO new index #####
+=== A1. all customers, run 1
+ customers |    spent     | orders |  spent_12m   
+-----------+--------------+--------+--------------
+     38581 | 380090162.62 | 124025 | 375206256.16
+(1 row)
+
+Time: 153.904 ms
+=== A1. all customers, run 2 (warm)
+ customers |    spent     | orders |  spent_12m   
+-----------+--------------+--------+--------------
+     38581 | 380090162.62 | 124025 | 375206256.16
+(1 row)
+
+Time: 148.312 ms
+=== A2. correctness: same 200 customers as the old report (expect 1698589.46 / 589 / 1660383.97)
+ customers_with_orders |   spent    | orders | spent_12m  
+-----------------------+------------+--------+------------
+                   189 | 1698589.46 |    589 | 1660383.97
+(1 row)
+
+Time: 21.848 ms
+=== A3. plan of the one-pass report
+                                                                     QUERY PLAN                                                                     
+----------------------------------------------------------------------------------------------------------------------------------------------------
+ HashAggregate  (cost=15375.54..17335.45 rows=34593 width=76) (actual time=107.969..150.620 rows=38581.00 loops=1)
+   Group Key: o.customer_id
+   Planned Partitions: 4  Batches: 5  Memory Usage: 8497kB  Disk Usage: 3728kB
+   Buffers: shared hit=1992, temp read=427 written=778
+   ->  Hash Join  (cost=1429.45..5615.03 rows=122967 width=19) (actual time=8.159..60.672 rows=124025.00 loops=1)
+         Hash Cond: (o.customer_id = c.customer_id)
+         Buffers: shared hit=1992
+         ->  Seq Scan on orders o  (cost=0.00..3862.76 rows=122967 width=19) (actual time=0.009..24.959 rows=124180.00 loops=1)
+               Filter: ((status_clean = ANY ('{completed,shipped}'::text[])) AND (order_date < '2026-09-01 00:00:00'::timestamp without time zone))
+               Rows Removed by Filter: 35204
+               Buffers: shared hit=1472
+         ->  Hash  (cost=924.20..924.20 rows=40420 width=4) (actual time=7.927..7.928 rows=40420.00 loops=1)
+               Buckets: 65536  Batches: 1  Memory Usage: 1934kB
+               Buffers: shared hit=520
+               ->  Seq Scan on customers c  (cost=0.00..924.20 rows=40420 width=4) (actual time=0.006..3.307 rows=40420.00 loops=1)
+                     Buffers: shared hit=520
+ Planning:
+   Buffers: shared hit=6
+ Planning Time: 0.170 ms
+ Execution Time: 152.961 ms
+(20 rows)
+
+Time: 153.626 ms
+=== A4. look up ONE customer, no index
+                                                                                     QUERY PLAN                                                                                      
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Finalize Aggregate  (cost=4112.96..4112.97 rows=1 width=40) (actual time=18.200..20.928 rows=1.00 loops=1)
+   Buffers: shared hit=1472
+   ->  Gather  (cost=4112.73..4112.94 rows=2 width=40) (actual time=18.074..20.918 rows=2.00 loops=1)
+         Workers Planned: 1
+         Workers Launched: 1
+         Buffers: shared hit=1472
+         ->  Partial Aggregate  (cost=3112.73..3112.74 rows=1 width=40) (actual time=9.484..9.485 rows=1.00 loops=2)
+               Buffers: shared hit=1472
+               ->  Parallel Seq Scan on orders  (cost=0.00..3112.72 rows=2 width=7) (actual time=1.303..9.471 rows=5.50 loops=2)
+                     Filter: ((status_clean = ANY ('{completed,shipped}'::text[])) AND (order_date < '2026-09-01 00:00:00'::timestamp without time zone) AND (customer_id = 134846))
+                     Rows Removed by Filter: 79686
+                     Buffers: shared hit=1472
+ Planning Time: 0.082 ms
+ Execution Time: 20.956 ms
+(14 rows)
+
+Time: 21.455 ms
+##### PART 2: add ONE index, then measure again #####
+CREATE INDEX
+Time: 98.295 ms
+VACUUM
+Time: 152.122 ms
+ index_size | table_size 
+------------+------------
+ 8848 kB    | 11 MB
+(1 row)
+
+Time: 0.689 ms
+=== B1. all customers WITH index, run 1
+ customers |    spent     | orders |  spent_12m   
+-----------+--------------+--------+--------------
+     38581 | 380090162.62 | 124025 | 375206256.16
+(1 row)
+
+Time: 83.799 ms
+=== B1. all customers WITH index, run 2 (warm)
+ customers |    spent     | orders |  spent_12m   
+-----------+--------------+--------+--------------
+     38581 | 380090162.62 | 124025 | 375206256.16
+(1 row)
+
+Time: 75.947 ms
+=== B2. plan of the one-pass report WITH index
+                                                                              QUERY PLAN                                                                              
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ GroupAggregate  (cost=0.74..12264.29 rows=34317 width=76) (actual time=0.032..81.265 rows=38581.00 loops=1)
+   Group Key: o.customer_id
+   Buffers: shared hit=1213
+   ->  Merge Join  (cost=0.74..10215.29 rows=122739 width=19) (actual time=0.025..44.240 rows=124025.00 loops=1)
+         Merge Cond: (o.customer_id = c.customer_id)
+         Buffers: shared hit=1213
+         ->  Index Only Scan using orders_customer_date_idx on orders o  (cost=0.42..7592.25 rows=122739 width=19) (actual time=0.013..25.328 rows=124026.00 loops=1)
+               Index Cond: (order_date < '2026-09-01 00:00:00'::timestamp without time zone)
+               Filter: (status_clean = ANY ('{completed,shipped}'::text[]))
+               Rows Removed by Filter: 35125
+               Heap Fetches: 0
+               Index Searches: 1
+               Buffers: shared hit=1100
+         ->  Index Only Scan using customers_pkey on customers c  (cost=0.29..1066.59 rows=40420 width=4) (actual time=0.010..3.705 rows=40420.00 loops=1)
+               Heap Fetches: 0
+               Index Searches: 1
+               Buffers: shared hit=113
+ Planning:
+   Buffers: shared hit=14
+ Planning Time: 0.193 ms
+ Execution Time: 82.451 ms
+(21 rows)
+
+Time: 83.050 ms
+=== B3. look up ONE customer WITH index
+                                                                   QUERY PLAN                                                                   
+------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=4.55..4.56 rows=1 width=40) (actual time=0.036..0.036 rows=1.00 loops=1)
+   Buffers: shared hit=3 read=1
+   ->  Index Only Scan using orders_customer_date_idx on orders  (cost=0.42..4.53 rows=4 width=7) (actual time=0.027..0.029 rows=11.00 loops=1)
+         Index Cond: ((customer_id = 134846) AND (order_date < '2026-09-01 00:00:00'::timestamp without time zone))
+         Filter: (status_clean = ANY ('{completed,shipped}'::text[]))
+         Rows Removed by Filter: 4
+         Heap Fetches: 0
+         Index Searches: 1
+         Buffers: shared hit=3 read=1
+ Planning Time: 0.084 ms
+ Execution Time: 0.053 ms
+(11 rows)
+
+Time: 0.445 ms
+Timing is on.
+psql:04_monday_report.sql:6: NOTICE:  relation "orders_customer_date_idx" already exists, skipping
+CREATE INDEX
+Time: 7.737 ms
+CREATE TABLE
+Time: 12.055 ms
+INSERT 0 1
+Time: 3.338 ms
+CREATE VIEW
+Time: 4.238 ms
+psql:04_monday_report.sql:20: NOTICE:  view "top_100_customers" does not exist, skipping
+DROP VIEW
+Time: 7.430 ms
+psql:04_monday_report.sql:21: NOTICE:  materialized view "mv_customer_monthly" does not exist, skipping
+DROP MATERIALIZED VIEW
+Time: 7.387 ms
+psql:04_monday_report.sql:22: NOTICE:  materialized view "mv_customer_spend" does not exist, skipping
+DROP MATERIALIZED VIEW
+Time: 7.242 ms
+SELECT 38581
+Time: 606.681 ms
+CREATE INDEX
+Time: 22.415 ms
+CREATE INDEX
+Time: 16.590 ms
+SELECT 462972
+Time: 1214.063 ms (00:01.214)
+CREATE INDEX
+Time: 132.667 ms
+CREATE VIEW
+Time: 2.942 ms
+ANALYZE
+Time: 188.598 ms
+ANALYZE
+Time: 58.530 ms
+=== C1. totals must equal the waterfall: 38581 / 124025 / 380090162.62 / 375206256.16
+ customers | orders |    spent     |  spent_12m   
+-----------+--------+--------------+--------------
+     38581 | 124025 | 380090162.62 | 375206256.16
+(1 row)
+
+Time: 10.029 ms
+=== C2. monthly table: rows (expect 38581 x 12 = 462972), sum of monthly spend (expect 375206256.16)
+  rows  | monthly_spend_sum 
+--------+-------------------
+ 462972 |      375206256.16
+(1 row)
+
+Time: 59.824 ms
+=== C3. running total ends at each customers 12-month spend (expect 0 mismatches)
+ mismatches 
+------------
+          0
+(1 row)
+
+Time: 40.873 ms
+=== C4. ranking functions compared: rows returned for "top 100"
+ rank_fn | dense_rank_fn | row_number_fn 
+---------+---------------+---------------
+     100 |           100 |           100
+(1 row)
+
+Time: 34.345 ms
+=== C5. top 10 customers
+ spend_rank | customer_id |   full_name    |             email             | shares_email | total_spent | order_count | spend_12m 
+------------+-------------+----------------+-------------------------------+--------------+-------------+-------------+-----------
+          1 |      116661 | <masked>       | <masked>                      | f            |   258975.35 |           8 | 258975.35
+          2 |      129865 | <masked>       | <masked>                      | f            |   240756.10 |           5 | 240756.10
+          3 |      108438 | <masked>       | <masked>                      | f            |   237638.96 |           8 | 237638.96
+          4 |      104177 | <masked>       | <masked>                      | f            |   232157.20 |           4 | 232157.20
+          5 |      121723 | <masked>       | <masked>                      | f            |   230165.77 |           6 | 230165.77
+          6 |      117752 | <masked>       | <masked>                      | f            |   227305.07 |           5 | 227305.07
+          7 |      131232 | <masked>       | <masked>                      | f            |   224268.01 |           6 | 224268.01
+          8 |      128278 | <masked>       | <masked>                      | f            |   221409.06 |           4 | 221409.06
+          9 |      112872 | <masked>       | <masked>                      | f            |   215974.75 |           2 | 215974.75
+         10 |      101473 | <masked>       | <masked>                      | f            |   213683.69 |           3 | 213683.69
+(10 rows)
+
+Time: 0.563 ms
+=== C6. duplicates inside the top 100 (flagged, not merged)
+ top100_rows_sharing_an_email 
+------------------------------
+                            0
+(1 row)
+
+Time: 0.397 ms
+=== C7. one customers 12 months with running total (busiest customer)
+ month_start |  spend  | running_total 
+-------------+---------+---------------
+ 2025-09-01  |       0 |             0
+ 2025-10-01  |       0 |             0
+ 2025-11-01  |       0 |             0
+ 2025-12-01  | 2023.44 |       2023.44
+ 2026-01-01  |       0 |       2023.44
+ 2026-02-01  |       0 |       2023.44
+ 2026-03-01  |       0 |       2023.44
+ 2026-04-01  | 3938.65 |       5962.09
+ 2026-05-01  |       0 |       5962.09
+ 2026-06-01  | 4452.08 |      10414.17
+ 2026-07-01  |   57.51 |      10471.68
+ 2026-08-01  |  966.18 |      11437.86
+(12 rows)
+
+Time: 0.338 ms
+=== T1. read the top 100
+ count 
+-------
+   100
+(1 row)
+
+Time: 0.324 ms
+=== T2. read one customers year
+ count 
+-------
+    12
+(1 row)
+
+Time: 0.284 ms
+=== T3. refresh both without blocking readers
+REFRESH MATERIALIZED VIEW
+Time: 1203.119 ms (00:01.203)
+REFRESH MATERIALIZED VIEW
+Time: 3199.642 ms (00:03.200)
+##### STAGE 5: category rollup
+Timing is on.
+ALTER TABLE
+Time: 2.458 ms
+CREATE VIEW
+Time: 3.000 ms
+CREATE VIEW
+Time: 4.544 ms
+CREATE VIEW
+Time: 3.987 ms
+CREATE VIEW
+Time: 3.791 ms
+=== R1. depth: levels in the tree and categories per level (nothing hard-coded)
+ level | categories 
+-------+------------
+     0 |          7
+     1 |         18
+     2 |         52
+     3 |         14
+(4 rows)
+
+Time: 10.541 ms
+=== R2. threshold and overall low-stock total
+ threshold | products | low_stock_total | low_stock_uncategorised 
+-----------+----------+-----------------+-------------------------
+        10 |     4023 |            1949 |                      15
+(1 row)
+
+Time: 1.520 ms
+=== R3. no double counting: roots add up to reachable products; everything adds up to the total
+ sum_of_top_level_rollups | low_stock_reachable_from_tree | low_stock_in_unreachable | low_stock_uncategorised | low_stock_all 
+--------------------------+-------------------------------+--------------------------+-------------------------+---------------
+                     1931 |                          1931 |                        3 |                      15 |          1949
+(1 row)
+
+Time: 19.177 ms
+=== R4. the broken branches (reported, not guessed)
+ category_id |    category_name    | parent_id |         problem          | own_products | own_low_stock_products 
+-------------+---------------------+-----------+--------------------------+--------------+------------------------
+        9001 | Seasonal Promotions |      9002 | in a loop (or below one) |            6 |                      3
+        9002 | Promotions          |      9001 | in a loop (or below one) |            0 |                      0
+        9003 | Clearance           |      8999 | parent does not exist    |            0 |                      0
+(3 rows)
+
+Time: 5.420 ms
+=== R5. top-level categories and their direct children
+ level |               path                | products_in_branch | low_stock_products | out_of_stock_products | units_in_branch 
+-------+-----------------------------------+--------------------+--------------------+-----------------------+-----------------
+     0 | Baby and Toys                     |                321 |                160 |                    51 |           16756
+     1 | Baby and Toys > Baby              |                186 |                 92 |                    30 |           10815
+     1 | Baby and Toys > Toys              |                135 |                 68 |                    21 |            5941
+     0 | Electronics                       |               1238 |                599 |                   182 |           77308
+     1 | Electronics > Audio               |                322 |                162 |                    44 |           21228
+     1 | Electronics > Computing           |                391 |                176 |                    55 |           25551
+     1 | Electronics > Phones              |                395 |                198 |                    64 |           23475
+     1 | Electronics > Television          |                130 |                 63 |                    19 |            7054
+     0 | Fashion                           |                676 |                345 |                    92 |           40840
+     1 | Fashion > Children                |                136 |                 72 |                    21 |            6618
+     1 | Fashion > Men                     |                256 |                132 |                    35 |           16335
+     1 | Fashion > Women                   |                284 |                141 |                    36 |           17887
+     0 | Flash Sale Items                  |                  0 |                  0 |                     0 |               0
+     1 | Flash Sale Items > Back to School |                  0 |                  0 |                     0 |               0
+     0 | Groceries                         |                770 |                376 |                   118 |           51789
+     1 | Groceries > Beverages             |                268 |                130 |                    43 |           18085
+     1 | Groceries > Household             |                240 |                121 |                    34 |           15660
+     1 | Groceries > Staples               |                262 |                125 |                    41 |           18044
+     0 | Health and Beauty                 |                376 |                179 |                    49 |           25969
+     1 | Health and Beauty > Personal Care |                255 |                127 |                    37 |           17375
+     1 | Health and Beauty > Wellness      |                121 |                 52 |                    12 |            8594
+     0 | Home Appliances                   |                599 |                272 |                    92 |           40124
+     1 | Home Appliances > Cooling         |                183 |                 80 |                    26 |           12920
+     1 | Home Appliances > Kitchen         |                277 |                128 |                    47 |           18838
+     1 | Home Appliances > Laundry         |                139 |                 64 |                    19 |            8366
+(25 rows)
+
+Time: 11.530 ms
+=== R6. a deep branch (levels 3 and deeper), first 12
+ level |                             path                             | products_in_branch | low_stock_products 
+-------+--------------------------------------------------------------+--------------------+--------------------
+     3 | Electronics > Audio > Headphones > In-Ear                    |                 75 |                 38
+     3 | Electronics > Audio > Headphones > Over-Ear                  |                 63 |                 35
+     3 | Electronics > Audio > Headphones > True Wireless             |                 66 |                 30
+     3 | Electronics > Computing > Computer Accessories > Keyboards   |                 69 |                 34
+     3 | Electronics > Computing > Computer Accessories > Laptop Bags |                 58 |                 20
+     3 | Electronics > Computing > Computer Accessories > Mice        |                 73 |                 40
+     3 | Electronics > Phones > Phone Accessories > Cases             |                 71 |                 42
+     3 | Electronics > Phones > Phone Accessories > Chargers          |                 62 |                 25
+     3 | Electronics > Phones > Phone Accessories > Power Banks       |                 70 |                 36
+     3 | Electronics > Phones > Phone Accessories > Screen Protectors |                 62 |                 27
+     3 | Groceries > Household > Cleaning > Detergents                |                 71 |                 35
+     3 | Groceries > Household > Cleaning > Disinfectants             |                 60 |                 35
+(12 rows)
+
+Time: 10.617 ms
+=== T1. full low-stock tree, all categories
+ count 
+-------
+    91
+(1 row)
+
+Time: 9.167 ms
+=== T2. top-level categories only
+ count 
+-------
+     7
+(1 row)
+
+Time: 9.399 ms
+##### STAGE 7: audit trail
+Timing is on.
+CREATE FUNCTION
+Time: 9.515 ms
+CREATE FUNCTION
+Time: 2.855 ms
+CREATE VIEW
+Time: 3.840 ms
+=== A1. before: product 7667 is one of the 144 gap products
+ product_id | stock_quantity | trail_total | gap 
+------------+----------------+-------------+-----
+       7667 |            220 |         276 | -56
+(1 row)
+
+Time: 51.054 ms
+ products_in_reconciliation 
+----------------------------
+                        144
+(1 row)
+
+Time: 43.877 ms
+BEGIN
+Time: 0.194 ms
+=== A2. physical count says 200 (system says 220, trail says 164)
+ success | new_stock |              message              
+---------+-----------+-----------------------------------
+ t       |       200 | Stock corrected to physical count
+(1 row)
+
+Time: 16.940 ms
+=== A3. after the count: no gap, product leaves the reconciliation view
+ still_listed 
+--------------
+            0
+(1 row)
+
+Time: 23.149 ms
+ products_in_reconciliation 
+----------------------------
+                        143
+(1 row)
+
+Time: 45.394 ms
+=== A4. last 3 trail rows for 7667 (the correction, with the old gap in the note)
+ log_id |   reason   | change_qty | running_balance |                                   note                                    
+--------+------------+------------+-----------------+---------------------------------------------------------------------------
+ 982488 | correction |        -76 |             200 | physical count 200; stock was 220, trail was 276, gap was -56. test count
+ 959191 | sale       |         -1 |             276 | 
+ 959087 | sale       |         -2 |             277 | 
+(3 rows)
+
+Time: 20.357 ms
+=== A5. restock 10 units of product 5001, then sell 1 through place_order
+ success | new_stock |  message  
+---------+-----------+-----------
+ t       |       100 | Restocked
+(1 row)
+
+Time: 0.844 ms
+ success | order_id |   message    
+---------+----------+--------------
+ t       |   659385 | Order placed
+(1 row)
+
+Time: 1.363 ms
+ log_id | reason  | change_qty | running_balance |     note     
+--------+---------+------------+-----------------+--------------
+ 982490 | sale    |         -1 |              99 | order 659385
+ 982489 | restock |         10 |             100 | test restock
+ 960160 | sale    |         -1 |              90 | 
+(3 rows)
+
+Time: 24.450 ms
+=== A6. refusals
+ success | new_stock |              message               
+---------+-----------+------------------------------------
+ f       |           | Restock quantity must be 1 or more
+(1 row)
+
+Time: 0.401 ms
+ success | new_stock |               message               
+---------+-----------+-------------------------------------
+ f       |           | Counted quantity cannot be negative
+(1 row)
+
+Time: 0.247 ms
+ success | new_stock |     message     
+---------+-----------+-----------------
+ f       |           | Unknown product
+(1 row)
+
+Time: 0.278 ms
+ROLLBACK
+Time: 0.243 ms
+=== A7. after rollback: gap list is back to 144, nothing left behind
+ products_in_reconciliation 
+----------------------------
+                        144
+(1 row)
+
+Time: 44.018 ms
+ log_rows_above_old_max 
+------------------------
+                      0
+(1 row)
+
+Time: 0.450 ms
+=== A8. speed: an auditor walks one product (68-row trail) and the whole-trail count
+ count 
+-------
+    68
+(1 row)
+
+Time: 26.157 ms
+##### IMPROVEMENT
+Timing is on.
+ALTER TABLE
+Time: 4.715 ms
+psql:08_improvement.sql:10: NOTICE:  view "at_risk_by_category" does not exist, skipping
+DROP VIEW
+Time: 7.565 ms
+psql:08_improvement.sql:11: NOTICE:  view "restock_priority" does not exist, skipping
+DROP VIEW
+Time: 7.152 ms
+psql:08_improvement.sql:12: NOTICE:  view "product_cover" does not exist, skipping
+DROP VIEW
+Time: 7.182 ms
+CREATE VIEW
+Time: 6.466 ms
+CREATE VIEW
+Time: 4.545 ms
+CREATE VIEW
+Time: 4.123 ms
+=== K1. products by cover status
+ cover_status | products 
+--------------+----------
+ ok           |     2054
+ urgent       |      963
+ sold out     |      591
+ low          |      415
+(4 rows)
+
+Time: 67.552 ms
+=== K2. flat rule (stock < 10) vs days-of-cover rule: where they agree and disagree
+ flagged_by_flat_rule | flagged_by_cover_rule | products | of_which_no_recent_sales 
+----------------------+-----------------------+----------+--------------------------
+ t                    | t                     |     1883 |                        0
+ t                    | f                     |       66 |                        0
+ f                    | t                     |       86 |                        0
+ f                    | f                     |     1988 |                        0
+(4 rows)
+
+Time: 50.308 ms
+=== K3. top 15 to restock first
+ product_id |        product_name         | stock_quantity | sold_30d | days_cover | cover_status | suggested_reorder_qty 
+------------+-----------------------------+----------------+----------+------------+--------------+-----------------------
+       6173 | Kasapreko Women Footwear XL |              0 |       67 |        0.0 | sold out     |                    67
+       8992 | Infinix Fan Plus            |              0 |       48 |        0.0 | sold out     |                    48
+       5613 | Anker Cooker XL             |              0 |       47 |        0.0 | sold out     |                    48
+       7382 | Voltic Women Bag Mini       |              0 |       46 |        0.0 | sold out     |                    46
+       7670 | Kiwi Fan 2                  |              0 |       46 |        0.0 | sold out     |                    46
+       5481 | Ideal Diaper Lite           |              0 |       45 |        0.0 | sold out     |                    45
+       5567 | Tecno Keyboard 3            |              0 |       43 |        0.0 | sold out     |                    43
+       5811 | Pumpy Laptop Bag 3          |              0 |       42 |        0.0 | sold out     |                    42
+       8673 | Sunlight Baby Feeding Plus  |              0 |       42 |        0.0 | sold out     |                    42
+       5198 | Infinix Juice 2             |              0 |       40 |        0.0 | sold out     |                    40
+       5974 | Asus Sugar and Salt Plus    |              0 |       40 |        0.0 | sold out     |                    40
+       5998 | JBL Kids Clothing Mini      |              0 |       40 |        0.0 | sold out     |                    40
+       8167 | LG Flour Lite               |              0 |       39 |        0.0 | sold out     |                    39
+       5346 | Infinix Oil                 |              0 |       39 |        0.0 | sold out     |                    39
+       5428 | JBL Washing Machine 3       |              0 |       39 |        0.0 | sold out     |                    39
+(15 rows)
+
+Time: 58.792 ms
+=== K4. at-risk by top-level category
+       path        | sold_out | urgent | low | products_in_branch 
+-------------------+----------+--------+-----+--------------------
+ Baby and Toys     |       51 |     82 |  32 |                321
+ Electronics       |      182 |    301 | 126 |               1238
+ Fashion           |       92 |    188 |  67 |                676
+ Flash Sale Items  |        0 |      0 |   0 |                  0
+ Groceries         |      118 |    168 |  83 |                770
+ Health and Beauty |       49 |     93 |  43 |                376
+ Home Appliances   |       92 |    123 |  62 |                599
+(7 rows)
+
+Time: 56.875 ms
+=== K5. sanity: window used and sales counted
+   as_of    | units_sold_in_window | products_with_sales 
+------------+----------------------+---------------------
+ 2026-08-31 |                90687 |                4023
+(1 row)
+
+Time: 93.889 ms
+=== T1. the restock list, all rows
+ count 
+-------
+  1969
+(1 row)
+
+Time: 57.578 ms
+=== T2. the category roll-up, all rows
+ count 
+-------
+    91
+(1 row)
+
+Time: 8.035 ms
+CREATE VIEW
+Time: 10.578 ms
+=== V1. top 10 sold-out products by sales value per day
+ product_id |      product_name      | sold_30d |  price   | daily_sales_value | suggested_reorder_qty 
+------------+------------------------+----------+----------+-------------------+-----------------------
+       8992 | Infinix Fan Plus       |       48 | 17574.33 |          28118.93 |                    48
+       8486 | Kasapreko Toiletrie    |       37 | 20498.53 |          25213.19 |                    37
+       7460 | Hisense Men Footwear 2 |       36 | 20767.11 |          24920.53 |                    36
+       5811 | Pumpy Laptop Bag 3     |       42 | 17112.58 |          23957.61 |                    42
+       5651 | Ideal Kettle           |       28 | 19211.40 |          17866.60 |                    28
+       8776 | Xiaomi Kids Clothing   |       24 | 21641.03 |          17312.82 |                    24
+       5677 | Lenovo Microwave 2     |       22 | 19393.98 |          14157.61 |                    22
+       6328 | Dell USB-C Cable Mini  |       16 | 16035.02 |           8498.56 |                    16
+       5998 | JBL Kids Clothing Mini |       40 |  6275.04 |           8345.80 |                    40
+       8300 | Itel Iron 3            |       26 |  8894.13 |           7737.89 |                    27
+(10 rows)
+
+Time: 63.899 ms
+=== V2. sales value per day sitting in sold-out products (if demand holds)
+ sold_out_products | sales_value_per_day 
+-------------------+---------------------
+               591 |              386857
+(1 row)
+
+Time: 59.832 ms
+=== V3. share of that value in the top 50 sold-out products
+ pct_in_top_50 
+---------------
+          70.3
+(1 row)
+
+Time: 48.291 ms
+##### DONE. Now run race_test.py against this database.

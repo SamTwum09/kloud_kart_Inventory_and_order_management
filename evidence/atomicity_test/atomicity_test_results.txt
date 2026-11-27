@@ -1,0 +1,25 @@
+--- before
+ stock_5001 | orders | log_rows 
+------------+--------+----------
+         90 | 159384 |   282352
+(1 row)
+
+BEGIN
+ success | order_id |   message    
+---------+----------+--------------
+ t       |   659947 | Order placed
+(1 row)
+
+--- inside the transaction (stock 2 lower, one more order, one more trail row)
+ stock_5001 | orders | log_rows 
+------------+--------+----------
+         88 | 159385 |   282353
+(1 row)
+
+ROLLBACK
+--- after rollback (must equal before)
+ stock_5001 | orders | log_rows 
+------------+--------+----------
+         90 | 159384 |   282352
+(1 row)
+

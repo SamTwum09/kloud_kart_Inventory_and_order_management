@@ -1,0 +1,15 @@
+# Data files (customer-style records; supplied separately)
+data/
+*.csv
+
+# Credentials and local settings
+.env
+*.env
+
+# OS and tool clutter
+desktop.ini
+Thumbs.db
+.DS_Store
+__pycache__/
+*.pyc
+*.zip

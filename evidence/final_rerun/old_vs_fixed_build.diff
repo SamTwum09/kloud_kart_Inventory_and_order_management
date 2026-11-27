@@ -1,0 +1,108 @@
+0a1,6
+> ##### ENVIRONMENT (for reproducibility)
+>                                                               server_version                                                              |     time_zone      | max_connections |            run_at             
+> ------------------------------------------------------------------------------------------------------------------------------------------+--------------------+-----------------+-------------------------------
+>  PostgreSQL 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit | Atlantic/Reykjavik | 500             | 2026-11-27 09:37:32.613879+00
+> (1 row)
+> 
+29a36,49
+>                                            check_name                                           | n 
+> ------------------------------------------------------------------------------------------------+---
+>  customers: email null or blank                                                                 | 0
+>  inventory_log: change_qty or reason null                                                       | 0
+>  inventory_log: reason outside the known set (sale/restock/return/correction/damage/stock_take) | 0
+>  order_items: quantity 100 to 998 (breaks the 1-99 rule, not quarantined)                       | 0
+>  order_items: quantity null or 0                                                                | 0
+>  orders: order_date is null                                                                     | 0
+>  orders: status is null                                                                         | 0
+>  orders: total_amount null or negative                                                          | 0
+>  products: price null, zero or negative                                                         | 0
+>  products: stock_quantity is null                                                               | 0
+> (10 rows)
+> 
+142,143d161
+<  -20 to -1   |       64 |  -307
+<  -40 to -21  |       31 |  -930
+144a163,164
+>  -40 to -21  |       31 |  -930
+>  -20 to -1   |       64 |  -307
+274a295,297
+> ALTER TABLE
+> ALTER TABLE
+> DO
+312a336
+> RESET
+314c338
+< psql:after_report.sql:6: NOTICE:  index "orders_customer_date_idx" does not exist, skipping
+---
+> psql:after_report.sql:10: NOTICE:  index "orders_customer_date_idx" does not exist, skipping
+459a484
+> CREATE FUNCTION
+535,536c560,565
+< REFRESH MATERIALIZED VIEW
+< REFRESH MATERIALIZED VIEW
+---
+>        report        |         refreshed_at          
+> ---------------------+-------------------------------
+>  mv_customer_spend   | 2026-11-27 09:38:11.888969+00
+>  mv_customer_monthly | 2026-11-27 09:38:11.888971+00
+> (2 rows)
+> 
+649c678
+< === A2. physical count says 200 (system says 220, trail says 164)
+---
+> === A2. physical count says 200 (system says 220, trail says 276)
+729c758,760
+< psql:08_improvement.sql:10: NOTICE:  view "at_risk_by_category" does not exist, skipping
+---
+> psql:08_improvement.sql:10: NOTICE:  view "restock_priority_by_value" does not exist, skipping
+> DROP VIEW
+> psql:08_improvement.sql:11: NOTICE:  view "at_risk_by_category" does not exist, skipping
+731c762
+< psql:08_improvement.sql:11: NOTICE:  view "restock_priority" does not exist, skipping
+---
+> psql:08_improvement.sql:12: NOTICE:  view "restock_priority" does not exist, skipping
+733c764
+< psql:08_improvement.sql:12: NOTICE:  view "product_cover" does not exist, skipping
+---
+> psql:08_improvement.sql:13: NOTICE:  view "product_cover" does not exist, skipping
+833a865,903
+> ##### PERMISSIONS
+> DO
+> GRANT
+> GRANT
+> REVOKE
+> REVOKE
+> REVOKE
+> REVOKE
+> REVOKE
+> GRANT
+> GRANT
+> GRANT
+> GRANT
+> === P1. what the application role may do (expect: read yes, write no, call routines yes)
+>     object     | can_read | can_update | can_insert 
+> ---------------+----------+------------+------------
+>  products      | t        | f          | f
+>  orders        | t        | f          | f
+>  order_items   | t        | f          | f
+>  inventory_log | t        | f          | f
+> (4 rows)
+> 
+>                routine                | can_call 
+> --------------------------------------+----------
+>  place_order(bigint,bigint,integer)   | t
+>  restock_product(bigint,integer,text) | t
+>  correct_stock(bigint,integer,text)   | t
+>  refresh_reports()                    | t
+> (4 rows)
+> 
+> === P2. as the application role, an order through place_order works (rolled back)
+> BEGIN
+> SET
+>  success |   message    
+> ---------+--------------
+>  t       | Order placed
+> (1 row)
+> 
+> ROLLBACK
